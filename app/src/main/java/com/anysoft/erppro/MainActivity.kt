@@ -339,7 +339,7 @@ private fun MainShell(onLogout: () -> Unit, onChangeServer: () -> Unit) {
                     onOpenProduct = { productId = it },
                     onAddProduct = { productFormId = -1 }
                 )
-                tab == "sales" -> OrdersScreen(isPurchase = false) { saleId = it }
+                tab == "sales" -> OrdersScreen(isPurchase = false, onOpen = { saleId = it })
                 else -> MoreScreen(
                     onOpenTab = { openTab(it) },
                     onChangeServer = onChangeServer,
