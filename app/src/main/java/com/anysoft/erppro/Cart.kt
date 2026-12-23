@@ -80,7 +80,7 @@ fun cartItemFrom(product: JSONObject, variant: JSONObject?): CartItem {
 
 suspend fun loadBanks(): List<Pair<Int, String>> {
     return try {
-        listOf(Api.getRoute("banks")).mapNotNull { b ->
+        jsonListOf(Api.getRoute("banks")).mapNotNull { b ->
             val id = b.i("id")
             if (id > 0) id to (b.s("name") ?: b.s("bank_name") ?: b.s("account_name") ?: "Bank $id")
             else null
@@ -154,7 +154,7 @@ fun CustomerPickerDialog(
             val q = StringBuilder("customers?page=1&per_page=30")
             if (search.isNotBlank()) q.append("&search=").append(enc(search.trim()))
             val data = Api.get(q.toString())
-            rows = listOf(data).ifEmpty { (data as? JSONObject)?.arr("items") ?: emptyList() }
+            rows = jsonListOf(data).ifEmpty { (data as? JSONObject)?.arr("items") ?: emptyList() }
         } catch (e: Exception) {
             error = e.message ?: "Failed to load customers."
         } finally {

@@ -122,7 +122,7 @@ fun PosScreen() {
             val q = StringBuilder("products?page=1&per_page=60")
             if (search.isNotBlank()) q.append("&search=").append(enc(search.trim()))
             val data = Api.get(q.toString())
-            products = listOf(data).ifEmpty { (data as? JSONObject)?.arr("items") ?: emptyList() }
+            products = jsonListOf(data).ifEmpty { (data as? JSONObject)?.arr("items") ?: emptyList() }
         } catch (e: Exception) {
             error = e.message ?: "Failed to load products."
         } finally {

@@ -76,7 +76,7 @@ fun ManageScreen(kind: String) {
         if (rows.isEmpty()) loading = true
         error = null
         try {
-            rows = listOf(Api.getRoute(kind))
+            rows = jsonListOf(Api.getRoute(kind))
         } catch (e: Exception) {
             error = e.message ?: "Failed to load ${kind}."
         } finally {

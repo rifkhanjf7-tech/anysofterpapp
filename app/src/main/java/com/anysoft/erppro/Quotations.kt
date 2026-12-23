@@ -65,7 +65,7 @@ fun QuotationsScreen(onOpen: (Int) -> Unit, onCreate: () -> Unit) {
         try {
             var route = "quotations?page=1&per_page=50"
             if (search.isNotBlank()) route += "&search=" + enc(search.trim())
-            rows = listOf(Api.getRoute(route))
+            rows = jsonListOf(Api.getRoute(route))
         } catch (e: Exception) {
             error = e.message ?: "Failed to load quotations."
         } finally {
@@ -361,7 +361,7 @@ fun QuotationFormScreen(quotationId: Int?, onSaved: () -> Unit) {
         searching = true
         try {
             val data = Api.get("products?page=1&per_page=30&search=" + enc(search.trim()))
-            products = listOf(data).ifEmpty { (data as? JSONObject)?.arr("items") ?: emptyList() }
+            products = jsonListOf(data).ifEmpty { (data as? JSONObject)?.arr("items") ?: emptyList() }
         } catch (e: Exception) {
             error = e.message ?: "Product search failed."
         } finally {
@@ -595,5 +595,3 @@ fun QuotationFormScreen(quotationId: Int?, onSaved: () -> Unit) {
         item { Spacer(Modifier.height(16.dp)) }
     }
 }
-EOF
-echo ok

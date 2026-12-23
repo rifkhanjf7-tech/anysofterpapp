@@ -238,7 +238,7 @@ fun JSONArray.objects(): List<JSONObject> =
     (0 until length()).mapNotNull { optJSONObject(it) }
 
 /** Tolerant list extraction: bare array, or {items|data|results:[...]}. */
-fun listOf(any: Any?): List<JSONObject> = when (any) {
+fun jsonListOf(any: Any?): List<JSONObject> = when (any) {
     is JSONArray -> any.objects()
     is JSONObject -> {
         val nested = any.optJSONArray("items") ?: any.optJSONArray("data")

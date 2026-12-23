@@ -67,7 +67,7 @@ private fun lookupOptions(rows: List<JSONObject>, vararg nameKeys: String): List
 
 suspend fun loadLookup(route: String, vararg nameKeys: String): List<Pair<Int, String>> =
     try {
-        lookupOptions(listOf(Api.getRoute(route)), *nameKeys)
+        lookupOptions(jsonListOf(Api.getRoute(route)), *nameKeys)
     } catch (e: Exception) {
         emptyList()
     }
