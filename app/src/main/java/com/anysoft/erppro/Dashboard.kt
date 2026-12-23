@@ -242,6 +242,6 @@ private fun QuickAction(icon: ImageVector, label: String, modifier: Modifier, on
             Icon(icon, contentDescription = label, tint = Blue, modifier = Modifier.size(22.dp))
         }
         Spacer(Modifier.height(6.dp))
-        Text(label, fontSize = 11.sp, color = Ink, fontWeight = FontWeight.Medium, maxLines = 1)
+        Text(label, fontSize = 11.sp, color = Ink, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
     }
 }

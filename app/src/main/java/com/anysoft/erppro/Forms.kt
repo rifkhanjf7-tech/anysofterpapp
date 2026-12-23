@@ -4,8 +4,10 @@ package com.anysoft.erppro
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -309,18 +311,33 @@ fun ChoiceChips(options: List<String>, selected: String, onSelect: (String) -> U
 @Composable
 fun ActionRow(buttons: List<Triple<String, Boolean, () -> Unit>>) {
     // buttons: (label, isDanger, onClick)
-    Row(modifier = Modifier.fillMaxWidth()) {
-        buttons.forEachIndexed { idx, (label, danger, onClick) ->
-            if (idx > 0) Spacer(Modifier.width(8.dp))
-            OutlinedButton(
-                onClick = onClick,
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.outlinedButtonColors(
-                    contentColor = if (danger) Red else Blue
-                )
-            ) {
-                Text(label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+    // Max 3 per row (2 when a label is long) so labels never truncate at 360dp:
+    // 5 actions wrap to 3 + 2 rows instead of squeezing into one.
+    val perRow = when {
+        buttons.size <= 2 -> buttons.size.coerceAtLeast(1)
+        buttons.any { it.first.length > 12 } -> 2
+        else -> 3
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        buttons.chunked(perRow).forEach { rowButtons ->
+            Row(modifier = Modifier.fillMaxWidth()) {
+                rowButtons.forEachIndexed { idx, (label, danger, onClick) ->
+                    if (idx > 0) Spacer(Modifier.width(8.dp))
+                    OutlinedButton(
+                        onClick = onClick,
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = if (danger) Red else Blue
+                        )
+                    ) {
+                        Text(
+                            label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                            maxLines = 1, softWrap = false
+                        )
+                    }
+                }
             }
         }
     }
