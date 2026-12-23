@@ -258,23 +258,54 @@ fun QuotationDetailScreen(
                         )
                     }
                     item {
-                        AppCard {
-                            Column {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Column(Modifier.weight(1f)) {
-                                        Text(
-                                            quoteNo(q),
-                                            fontWeight = FontWeight.Bold, fontSize = 18.sp, color = Ink
-                                        )
-                                        Text(prettyDateTime(q.s("created_at")), color = Grey, fontSize = 13.sp)
-                                    }
+                        WhatsAppButton(
+                            phone = whatsAppPhoneOf(
+                                q.s("whatsapp_phone"),
+                                q.s("customer_phone"),
+                                q.s("phone"),
+                                q.s("walking_phone")
+                            ),
+                            text = quotationWhatsAppText(q),
+                            label = "Send quotation on WhatsApp"
+                        )
+                    }
+                    item {
+                        GradientHeaderCard {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        "QUOTATION", color = Color(0xFFCFE2FC),
+                                        fontSize = 11.sp, fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        quoteNo(q),
+                                        fontWeight = FontWeight.ExtraBold, fontSize = 20.sp, color = Color.White
+                                    )
+                                    Text(
+                                        prettyDateTime(q.s("created_at")),
+                                        color = Color(0xFFCFE2FC), fontSize = 13.sp
+                                    )
+                                }
+                                Column(horizontalAlignment = Alignment.End) {
+                                    Text(
+                                        rs(quoteTotal(q)),
+                                        fontWeight = FontWeight.ExtraBold, fontSize = 19.sp, color = Color.White
+                                    )
+                                    Spacer(Modifier.height(4.dp))
                                     StatusBadge(q.s("status") ?: "draft")
                                 }
-                                Spacer(Modifier.height(10.dp))
+                            }
+                        }
+                    }
+                    item {
+                        AppCard {
+                            Column {
                                 KeyValue("Customer", q.s("customer_name") ?: "-")
-                                q.s("phone")?.let { KeyValue("Phone", it) }
-                                q.s("valid_until")?.let { KeyValue("Valid until", prettyDate(it)) }
-                                q.s("note")?.let { KeyValue("Note", it) }
+                                (q.s("customer_phone") ?: q.s("phone") ?: q.s("walking_phone"))
+                                    ?.let { KeyValue("Phone", it) }
+                                (q.s("valid_until") ?: q.s("expiry_date"))
+                                    ?.let { KeyValue("Valid until", prettyDate(it)) }
+                                (q.s("note") ?: q.s("notes"))?.let { KeyValue("Note", it) }
                             }
                         }
                     }
@@ -470,7 +501,7 @@ fun QuotationFormScreen(quotationId: Int?, onSaved: () -> Unit) {
 
     if (showCustomerPicker) {
         CustomerPickerDialog(
-            onPick = { id, name ->
+            onPick = { id, name, _ ->
                 customerId = id
                 customerName = name
                 showCustomerPicker = false

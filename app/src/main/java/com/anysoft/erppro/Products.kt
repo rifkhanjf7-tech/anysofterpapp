@@ -335,6 +335,14 @@ fun ProductDetailScreen(
                                     StockBadge(p.d("stock"))
                                     if (p.b("is_digital")) Badge("Digital", BlueLight, Blue)
                                     if (p.b("show_on_web")) Badge("Shown on web", GreenLight, Green)
+                                    val totalSerials = p.i("serial_count")
+                                        .takeIf { it > 0 } ?: p.arr("serials").size
+                                    if (totalSerials > 0) {
+                                        Badge(
+                                            "Serials: ${p.i("available_serial_count")}/$totalSerials available",
+                                            BlueLight, Blue
+                                        )
+                                    }
                                 }
                                 Spacer(Modifier.height(10.dp))
                                 SkuBarcodeRows(p.s("sku"), p.s("barcode"))
@@ -386,6 +394,23 @@ fun ProductDetailScreen(
                                     KeyValue("Price", rs(v.d("price")), Blue, bold = true)
                                     if (v.d("cost_price") > 0) KeyValue("Cost price", rs(v.d("cost_price")))
                                     if (v.i("warranty_days") > 0) KeyValue("Warranty", "${v.i("warranty_days")} days")
+                                    val variantSerials = v.arr("serials")
+                                    if (variantSerials.isNotEmpty() || v.i("serial_count") > 0) {
+                                        Spacer(Modifier.height(8.dp))
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text(
+                                                "Serial / IMEI units",
+                                                fontWeight = FontWeight.SemiBold, color = Ink, fontSize = 13.sp,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            Badge(
+                                                "${v.i("available_serial_count")} available / ${variantSerials.size}",
+                                                GreenLight, Green
+                                            )
+                                        }
+                                        Spacer(Modifier.height(6.dp))
+                                        SerialListView(variantSerials)
+                                    }
                                     val batches = v.arr("batches")
                                     if (batches.isNotEmpty()) {
                                         Spacer(Modifier.height(6.dp))

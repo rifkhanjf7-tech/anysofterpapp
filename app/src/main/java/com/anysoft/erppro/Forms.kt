@@ -21,6 +21,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.ui.platform.LocalContext
+import android.app.DatePickerDialog
+import java.util.Calendar
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -276,36 +280,94 @@ fun QtyStepper(qtyValue: Double, onChange: (Double) -> Unit, min: Double = 0.0, 
     }
 }
 
-/** Small selectable chip row for payment methods etc. */
+/** Small selectable chip row for payment methods etc. Wraps 3 per row so
+ *  labels never truncate on a 360dp screen. */
 @Composable
 fun ChoiceChips(options: List<String>, selected: String, onSelect: (String) -> Unit) {
-    Row(modifier = Modifier.fillMaxWidth()) {
-        options.forEach { opt ->
-            val isSel = opt == selected
-            Box(
-                Modifier
-                    .weight(1f)
-                    .padding(end = 6.dp)
-                    .background(if (isSel) Blue else Color.White, RoundedCornerShape(12.dp))
-                    .clickable { onSelect(opt) }
-                    .padding(vertical = 10.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (isSel) {
-                        Icon(Icons.Filled.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        options.chunked(3).forEach { rowOptions ->
+            Row(modifier = Modifier.fillMaxWidth()) {
+                rowOptions.forEach { opt ->
+                    val isSel = opt == selected
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .padding(end = 6.dp)
+                            .background(if (isSel) Blue else Color.White, RoundedCornerShape(12.dp))
+                            .clickable { onSelect(opt) }
+                            .padding(vertical = 10.dp, horizontal = 4.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (isSel) {
+                                Icon(Icons.Filled.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
+                                Spacer(Modifier.width(3.dp))
+                            }
+                            Text(
+                                opt.replaceFirstChar { it.uppercase() },
+                                color = if (isSel) Color.White else Ink,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 13.sp,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     }
-                    Text(
-                        opt.replaceFirstChar { it.uppercase() },
-                        color = if (isSel) Color.White else Ink,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 13.sp
-                    )
+                }
+                // Keep chip widths even on a short last row.
+                repeat(3 - rowOptions.size) {
+                    Spacer(Modifier.weight(1f).padding(end = 6.dp))
                 }
             }
         }
     }
+}
+
+/** Date field (yyyy-MM-dd) with a calendar picker; empty allowed if [allowClear]. */
+@Composable
+fun DateField(
+    label: String,
+    value: String,
+    onChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    allowClear: Boolean = false
+) {
+    val context = LocalContext.current
+    fun pick() {
+        val cal = Calendar.getInstance()
+        val parts = value.take(10).split("-")
+        if (parts.size == 3) {
+            val y = parts[0].toIntOrNull(); val m = parts[1].toIntOrNull(); val d = parts[2].toIntOrNull()
+            if (y != null && m != null && d != null) cal.set(y, m - 1, d)
+        }
+        DatePickerDialog(
+            context,
+            { _, y, m, d ->
+                onChange(String.format(java.util.Locale.US, "%04d-%02d-%02d", y, m + 1, d))
+            },
+            cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)
+        ).show()
+    }
+    OutlinedTextField(
+        value = if (value.isBlank()) "" else prettyDate(value),
+        onValueChange = {},
+        readOnly = true,
+        label = { Text(label) },
+        placeholder = { Text("Select date") },
+        trailingIcon = {
+            Row {
+                if (allowClear && value.isNotBlank()) {
+                    TextButton(onClick = { onChange("") }) { Text("Clear", fontSize = 12.sp) }
+                }
+                IconButton(onClick = { pick() }) {
+                    Icon(Icons.Filled.CalendarMonth, contentDescription = "Pick date", tint = Blue)
+                }
+            }
+        },
+        modifier = modifier.fillMaxWidth().clickable { pick() },
+        shape = RoundedCornerShape(12.dp),
+        colors = formFieldColors()
+    )
 }
 
 @Composable

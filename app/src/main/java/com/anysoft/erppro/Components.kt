@@ -52,7 +52,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
@@ -79,6 +81,8 @@ val AmberLight = Color(0xFFFFF1D6)
 val Grey = Color(0xFF5F6B7A)
 val GreyLight = Color(0xFFE8EDF3)
 val Ink = Color(0xFF14213A)
+val WhatsAppGreen = Color(0xFF1FA855)
+val WhatsAppGreenDark = Color(0xFF128C4B)
 
 @Composable
 fun Refreshable(onRefresh: suspend () -> Unit, content: @Composable BoxScope.() -> Unit) {
@@ -106,9 +110,14 @@ fun Refreshable(onRefresh: suspend () -> Unit, content: @Composable BoxScope.() 
 fun LoadingBox() {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            CircularProgressIndicator(color = Blue)
-            Spacer(Modifier.height(12.dp))
-            Text("Loading...", color = Grey)
+            Box(
+                Modifier.size(64.dp).clip(CircleShape).background(BlueLight),
+                contentAlignment = Alignment.Center
+            ) {
+                CircularProgressIndicator(color = Blue, modifier = Modifier.size(30.dp), strokeWidth = 3.dp)
+            }
+            Spacer(Modifier.height(14.dp))
+            Text("Loading...", color = Grey, fontWeight = FontWeight.Medium)
         }
     }
 }
@@ -132,20 +141,45 @@ fun ErrorBox(message: String, onRetry: () -> Unit) {
 
 @Composable
 fun EmptyBox(message: String) {
-    Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
-        Text(message, color = Grey, textAlign = TextAlign.Center)
+    Box(Modifier.fillMaxWidth().padding(vertical = 28.dp, horizontal = 24.dp), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(
+                Modifier.size(52.dp).clip(CircleShape).background(BlueLight),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Filled.Search, contentDescription = null, tint = Blue, modifier = Modifier.size(24.dp))
+            }
+            Spacer(Modifier.height(10.dp))
+            Text(message, color = Grey, textAlign = TextAlign.Center, fontSize = 14.sp)
+        }
     }
+}
+
+/** Blue gradient header card used on dashboard / detail screens. */
+@Composable
+fun GradientHeaderCard(content: @Composable () -> Unit) {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(Brush.horizontalGradient(listOf(BlueDark, Blue)))
+            .padding(18.dp)
+    ) { content() }
 }
 
 @Composable
 fun SectionTitle(title: String, modifier: Modifier = Modifier) {
-    Text(
-        title,
-        modifier = modifier.padding(top = 18.dp, bottom = 8.dp),
-        fontWeight = FontWeight.Bold,
-        fontSize = 16.sp,
-        color = Ink
-    )
+    Row(
+        modifier.padding(top = 16.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            Modifier.width(4.dp).height(18.dp)
+                .clip(RoundedCornerShape(2.dp)).background(Blue)
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(title, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Ink)
+    }
 }
 
 @Composable
@@ -161,9 +195,9 @@ fun Badge(text: String, bg: Color, fg: Color) {
 }
 
 fun statusColors(status: String?): Pair<Color, Color> = when (status?.lowercase()) {
-    "paid", "completed", "complete", "delivered", "active" -> GreenLight to Green
-    "pending", "partial", "processing", "draft" -> AmberLight to Amber
-    "cancelled", "canceled", "returned", "overdue", "unpaid" -> RedLight to Red
+    "paid", "completed", "complete", "delivered", "active", "available", "converted" -> GreenLight to Green
+    "pending", "partial", "processing", "draft", "sent" -> AmberLight to Amber
+    "cancelled", "canceled", "returned", "overdue", "unpaid", "void", "sold", "defective" -> RedLight to Red
     else -> BlueLight to Blue
 }
 
@@ -189,9 +223,9 @@ fun AppCard(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, conten
         modifier = modifier
             .fillMaxWidth()
             .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = Color.White),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
     ) {
         Box(Modifier.padding(14.dp)) { content() }
     }
@@ -203,16 +237,28 @@ fun StatCard(
     value: String,
     modifier: Modifier = Modifier,
     valueColor: Color = Ink,
-    sub: String? = null
+    sub: String? = null,
+    icon: ImageVector? = null
 ) {
     Card(
         modifier = modifier,
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = Color.White),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
     ) {
         Column(Modifier.padding(14.dp)) {
-            Text(label, color = Grey, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (icon != null) {
+                    Box(
+                        Modifier.size(30.dp).clip(RoundedCornerShape(9.dp)).background(BlueLight),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(icon, contentDescription = null, tint = Blue, modifier = Modifier.size(17.dp))
+                    }
+                    Spacer(Modifier.width(8.dp))
+                }
+                Text(label, color = Grey, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 2)
+            }
             Spacer(Modifier.height(4.dp))
             Text(
                 value, color = valueColor, fontWeight = FontWeight.Bold, fontSize = 18.sp,
@@ -256,14 +302,15 @@ fun SearchField(value: String, onChange: (String) -> Unit, placeholder: String) 
 fun KeyValue(label: String, value: String, valueColor: Color = Ink, bold: Boolean = false) {
     Row(
         Modifier.fillMaxWidth().padding(vertical = 3.dp),
-        horizontalArrangement = Arrangement.SpaceBetween
+        verticalAlignment = Alignment.Top
     ) {
-        Text(label, color = Grey, fontSize = 14.sp)
+        Text(label, color = Grey, fontSize = 14.sp, modifier = Modifier.weight(1f))
         Spacer(Modifier.width(12.dp))
         Text(
             value, color = valueColor, fontSize = 14.sp,
             fontWeight = if (bold) FontWeight.Bold else FontWeight.Medium,
-            textAlign = TextAlign.End
+            textAlign = TextAlign.End,
+            modifier = Modifier.weight(1.3f)
         )
     }
 }

@@ -22,7 +22,9 @@ import androidx.compose.material.icons.filled.Assessment
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.ReceiptLong
+import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material.icons.filled.ShoppingCart
+import androidx.compose.material.icons.filled.Store
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -114,9 +116,31 @@ fun DashboardScreen(
                                 )
                                 Spacer(Modifier.height(4.dp))
                                 Text(
-                                    "${d.i("today_sales_orders")} orders today",
+                                    "${d.i("today_sales_orders")} orders today" +
+                                        if (d.has("today_expenses")) {
+                                            "  •  Expenses ${rsShort(d.d("today_expenses"))}"
+                                        } else "",
                                     color = Color(0xFFCFE2FC), fontSize = 13.sp
                                 )
+                                if (d.has("total_customers") || d.has("active_repairs") ||
+                                    d.d("pending_commission") > 0
+                                ) {
+                                    Spacer(Modifier.height(12.dp))
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        if (d.has("total_customers")) {
+                                            HeroStat("Customers", d.i("total_customers").toString(), Modifier.weight(1f))
+                                        }
+                                        if (d.has("total_suppliers")) {
+                                            HeroStat("Suppliers", d.i("total_suppliers").toString(), Modifier.weight(1f))
+                                        }
+                                        if (d.has("active_repairs")) {
+                                            HeroStat("Active repairs", d.i("active_repairs").toString(), Modifier.weight(1f))
+                                        }
+                                        if (d.d("pending_commission") > 0) {
+                                            HeroStat("Commission due", rsShort(d.d("pending_commission")), Modifier.weight(1f))
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -124,32 +148,54 @@ fun DashboardScreen(
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             StatCard(
                                 "Today's Purchases", rs(d.d("today_purchase")),
-                                Modifier.weight(1f)
+                                Modifier.weight(1f),
+                                icon = Icons.Filled.ShoppingBag
                             )
                             StatCard(
                                 "Total Products", d.i("total_products").toString(),
                                 Modifier.weight(1f),
-                                sub = "${d.i("low_stock_count")} low stock"
+                                sub = "${d.i("low_stock_count")} low stock",
+                                icon = Icons.Filled.Inventory2
                             )
+                        }
+                    }
+                    if (d.has("month_expenses")) {
+                        item {
+                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                StatCard(
+                                    "Month Expenses", rs(d.d("month_expenses")),
+                                    Modifier.weight(1f),
+                                    icon = Icons.Filled.Assessment
+                                )
+                                StatCard(
+                                    "Today Expenses", rs(d.d("today_expenses")),
+                                    Modifier.weight(1f),
+                                    icon = Icons.Filled.ReceiptLong
+                                )
+                            }
                         }
                     }
                     item {
                         SectionTitle("Quick actions")
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            if (hasPerm("view_pos")) {
-                                QuickAction(Icons.Filled.ShoppingCart, "POS", Modifier.weight(1f)) { onOpenTab("pos") }
-                            }
-                            if (hasPerm("view_products")) {
-                                QuickAction(Icons.Filled.Inventory2, "Products", Modifier.weight(1f)) { onOpenTab("products") }
-                            }
-                            if (hasPerm("view_sales")) {
-                                QuickAction(Icons.Filled.ReceiptLong, "Sales", Modifier.weight(1f)) { onOpenTab("sales") }
-                            }
-                            if (hasPerm("view_customers")) {
-                                QuickAction(Icons.Filled.People, "Customers", Modifier.weight(1f)) { onOpenTab("customers") }
-                            }
-                            if (hasPerm("view_reports")) {
-                                QuickAction(Icons.Filled.Assessment, "Reports", Modifier.weight(1f)) { onOpenTab("reports") }
+                        val actions = buildList<Triple<androidx.compose.ui.graphics.vector.ImageVector, String, String>> {
+                            if (hasPerm("view_pos")) add(Triple(Icons.Filled.ShoppingCart, "POS", "pos"))
+                            if (hasPerm("view_products")) add(Triple(Icons.Filled.Inventory2, "Products", "products"))
+                            if (hasPerm("view_sales")) add(Triple(Icons.Filled.ReceiptLong, "Sales", "sales"))
+                            if (hasPerm("view_purchases")) add(Triple(Icons.Filled.ShoppingBag, "Purchases", "purchases"))
+                            if (hasPerm("view_customers")) add(Triple(Icons.Filled.People, "Customers", "customers"))
+                            if (hasPerm("view_suppliers")) add(Triple(Icons.Filled.Store, "Suppliers", "suppliers"))
+                            if (hasPerm("view_reports")) add(Triple(Icons.Filled.Assessment, "Reports", "reports"))
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            actions.chunked(4).forEach { rowActions ->
+                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    rowActions.forEach { (icon, label, key) ->
+                                        QuickAction(icon, label, Modifier.weight(1f)) { onOpenTab(key) }
+                                    }
+                                    repeat(4 - rowActions.size) {
+                                        Spacer(Modifier.weight(1f))
+                                    }
+                                }
                             }
                         }
                     }
@@ -243,5 +289,22 @@ private fun QuickAction(icon: ImageVector, label: String, modifier: Modifier, on
         }
         Spacer(Modifier.height(6.dp))
         Text(label, fontSize = 11.sp, color = Ink, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
+    }
+}
+
+
+@Composable
+private fun HeroStat(label: String, value: String, modifier: Modifier) {
+    Column(
+        modifier
+            .background(Color.White.copy(alpha = 0.16f), RoundedCornerShape(14.dp))
+            .padding(10.dp)
+    ) {
+        Text(label, color = Color(0xFFCFE2FC), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        Spacer(Modifier.height(3.dp))
+        Text(
+            value, color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp,
+            maxLines = 1, overflow = TextOverflow.Ellipsis
+        )
     }
 }

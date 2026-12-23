@@ -2,7 +2,9 @@
 
 package com.anysoft.erppro
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -12,7 +14,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Button
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.CircularProgressIndicator
@@ -38,7 +44,7 @@ import org.json.JSONObject
 
 /** Shared list for sales (isPurchase=false) and purchases (isPurchase=true). */
 @Composable
-fun OrdersScreen(isPurchase: Boolean, onOpen: (Int) -> Unit) {
+fun OrdersScreen(isPurchase: Boolean, onOpen: (Int) -> Unit, onCreate: (() -> Unit)? = null) {
     val endpoint = if (isPurchase) "purchases" else "sales"
     val partyKey = if (isPurchase) "supplier_name" else "customer_name"
     var rows by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
@@ -78,6 +84,7 @@ fun OrdersScreen(isPurchase: Boolean, onOpen: (Int) -> Unit) {
         load(reset = true)
     }
 
+    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Spacer(Modifier.height(12.dp))
         SearchField(
@@ -154,10 +161,21 @@ fun OrdersScreen(isPurchase: Boolean, onOpen: (Int) -> Unit) {
                             }
                         }
                     }
-                    item { Spacer(Modifier.height(16.dp)) }
+                    item { Spacer(Modifier.height(80.dp)) }
                 }
             }
         }
+    }
+    if (isPurchase && onCreate != null && hasPerm("add_purchase")) {
+        FloatingActionButton(
+            onClick = onCreate,
+            containerColor = Blue,
+            contentColor = Color.White,
+            modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp)
+        ) {
+            Icon(Icons.Filled.Add, contentDescription = "Add purchase")
+        }
+    }
     }
 }
 
@@ -321,23 +339,55 @@ fun OrderDetailScreen(isPurchase: Boolean, orderId: Int, onDeleted: () -> Unit =
                         }
                     }
                     if (!isPurchase) {
+                        item {
+                            WhatsAppButton(
+                                phone = whatsAppPhoneOf(
+                                    o.s("whatsapp_phone"),
+                                    o.s("customer_phone"),
+                                    o.s("phone"),
+                                    o.optJSONObject("customer")?.s("phone")
+                                ),
+                                text = invoiceWhatsAppText(o),
+                                label = "Send invoice on WhatsApp"
+                            )
+                        }
                         item { SectionTitle("Invoice preview") }
                         item { ReceiptPreviewCard(receiptFromSale(o)) }
                     }
                     item {
-                        AppCard {
+                        GradientHeaderCard {
                             Column {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f)) {
                                         Text(
-                                            o.s("invoice_no") ?: "#${o.i("id")}",
-                                            fontWeight = FontWeight.Bold, fontSize = 18.sp, color = Ink
+                                            if (isPurchase) "PURCHASE" else "INVOICE",
+                                            color = Color(0xFFCFE2FC), fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold
                                         )
-                                        Text(prettyDateTime(o.s("created_at")), color = Grey, fontSize = 13.sp)
+                                        Text(
+                                            o.s("invoice_no") ?: o.s("purchase_no") ?: "#${o.i("id")}",
+                                            fontWeight = FontWeight.ExtraBold, fontSize = 20.sp, color = Color.White
+                                        )
+                                        Text(
+                                            prettyDateTime(o.s("created_at") ?: o.s("purchase_date")),
+                                            color = Color(0xFFCFE2FC), fontSize = 13.sp
+                                        )
                                     }
-                                    StatusBadge(o.s("status"))
+                                    Column(horizontalAlignment = Alignment.End) {
+                                        Text(
+                                            rs(o.d("grand_total")),
+                                            fontWeight = FontWeight.ExtraBold, fontSize = 19.sp, color = Color.White
+                                        )
+                                        Spacer(Modifier.height(4.dp))
+                                        StatusBadge(o.s("status"))
+                                    }
                                 }
-                                Spacer(Modifier.height(10.dp))
+                            }
+                        }
+                    }
+                    item {
+                        AppCard {
+                            Column {
                                 KeyValue(
                                     if (isPurchase) "Supplier" else "Customer",
                                     o.optJSONObject("customer")?.s("name") ?: o.s(partyKey) ?: "-"
@@ -377,8 +427,24 @@ fun OrderDetailScreen(isPurchase: Boolean, orderId: Int, onDeleted: () -> Unit =
                                             "${qty(lineQty)} x ${rs(lineUnit)}",
                                             color = Grey, fontSize = 13.sp
                                         )
-                                        li.s("serial")?.let {
+                                        (li.s("serial") ?: li.s("imei_serial"))?.let {
                                             Text("S/N: $it", color = Grey, fontSize = 12.sp)
+                                        }
+                                        val lineSerials = li.arr("serials")
+                                        if (lineSerials.isNotEmpty()) {
+                                            Spacer(Modifier.height(4.dp))
+                                            lineSerials.forEach { serialRow ->
+                                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                                    Text(
+                                                        serialRow.s("imei_serial") ?: serialRow.s("serial") ?: "-",
+                                                        color = Grey, fontSize = 12.sp,
+                                                        modifier = Modifier.weight(1f),
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                    SerialStatusBadge(serialRow.s("status"))
+                                                }
+                                            }
                                         }
                                         li.s("warranty")?.let {
                                             Text("Warranty: $it", color = Grey, fontSize = 12.sp)

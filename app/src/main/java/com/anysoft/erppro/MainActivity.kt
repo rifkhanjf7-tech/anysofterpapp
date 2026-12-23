@@ -69,19 +69,41 @@ private fun AppRoot() {
     var phase by remember { mutableStateOf(Phase.CHECKING) }
 
     LaunchedEffect(Unit) {
+        // Saved login: a stored token signs the user straight in. On open we
+        // slide the session forward (auth/refresh, API 2.4); older servers
+        // without refresh fall back to me(). Only a real 401/403 from the
+        // server ends the session — logout is otherwise manual only, and a
+        // network failure keeps the saved session for the next open.
         phase = if (Prefs.token.isNullOrBlank()) {
             Phase.LOGIN
         } else {
             try {
-                Api.me()
+                Api.refresh()
                 Phase.MAIN
             } catch (e: ApiException) {
-                if (e.code == 401 || e.code == 403) {
-                    Prefs.clearSession()
+                when {
+                    e.code == 401 || e.code == 403 -> {
+                        Prefs.clearSession()
+                        Phase.LOGIN
+                    }
+                    else -> try {
+                        Api.me()
+                        Phase.MAIN
+                    } catch (e2: ApiException) {
+                        if (e2.code == 401 || e2.code == 403) {
+                            Prefs.clearSession()
+                            Phase.LOGIN
+                        } else if (Prefs.user() != null) {
+                            Phase.MAIN
+                        } else {
+                            Phase.LOGIN
+                        }
+                    } catch (e2: Exception) {
+                        if (Prefs.user() != null) Phase.MAIN else Phase.LOGIN
+                    }
                 }
-                Phase.LOGIN
             } catch (e: Exception) {
-                Phase.LOGIN
+                if (Prefs.user() != null) Phase.MAIN else Phase.LOGIN
             }
         }
     }
@@ -121,6 +143,7 @@ private fun MainShell(onLogout: () -> Unit, onChangeServer: () -> Unit) {
     var productFormId by remember { mutableStateOf<Int?>(null) } // -1 = new product
     var saleId by remember { mutableStateOf<Int?>(null) }
     var purchaseId by remember { mutableStateOf<Int?>(null) }
+    var purchaseFormId by remember { mutableStateOf<Int?>(null) } // -1 = new purchase
     var quotationId by remember { mutableStateOf<Int?>(null) }
     var quotationFormId by remember { mutableStateOf<Int?>(null) } // -1 = new quotation
     // Secondary screens opened from dashboard/more shortcuts
@@ -139,6 +162,7 @@ private fun MainShell(onLogout: () -> Unit, onChangeServer: () -> Unit) {
         productFormId = null
         saleId = null
         purchaseId = null
+        purchaseFormId = null
         quotationId = null
         quotationFormId = null
     }
@@ -156,6 +180,7 @@ private fun MainShell(onLogout: () -> Unit, onChangeServer: () -> Unit) {
     }
 
     val title = when {
+        purchaseFormId != null -> if (purchaseFormId == -1) "Add Purchase" else "Edit Purchase"
         productFormId != null -> if (productFormId == -1) "Add Product" else "Edit Product"
         quotationFormId != null -> if (quotationFormId == -1) "New Quotation" else "Edit Quotation"
         quotationId != null -> "Quotation Details"
@@ -174,10 +199,12 @@ private fun MainShell(onLogout: () -> Unit, onChangeServer: () -> Unit) {
         else -> tabs.firstOrNull { it.key == tab }?.label ?: "Anysoft ERP"
     }
     val showBack = productId != null || productFormId != null || saleId != null ||
-        purchaseId != null || quotationId != null || quotationFormId != null || secondary != null
+        purchaseId != null || purchaseFormId != null || quotationId != null ||
+        quotationFormId != null || secondary != null
 
     fun goBack() {
         when {
+            purchaseFormId != null -> purchaseFormId = null
             productFormId != null -> productFormId = null
             quotationFormId != null -> quotationFormId = null
             quotationId != null -> quotationId = null
@@ -231,6 +258,15 @@ private fun MainShell(onLogout: () -> Unit, onChangeServer: () -> Unit) {
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
             when {
+                purchaseFormId != null -> PurchaseFormScreen(
+                    purchaseId = purchaseFormId!!.takeIf { it > 0 },
+                    onSaved = { savedId ->
+                        val wasEdit = purchaseFormId!! > 0
+                        purchaseFormId = null
+                        if (savedId != null) purchaseId = savedId
+                        else if (!wasEdit) secondary = "purchases"
+                    }
+                )
                 productFormId != null -> ProductFormScreen(
                     productId = productFormId!!.takeIf { it > 0 },
                     onSaved = {
@@ -269,10 +305,18 @@ private fun MainShell(onLogout: () -> Unit, onChangeServer: () -> Unit) {
                     orderId = saleId!!,
                     onDeleted = { saleId = null }
                 )
-                purchaseId != null -> OrderDetailScreen(isPurchase = true, orderId = purchaseId!!)
+                purchaseId != null -> PurchaseDetailScreen(
+                    purchaseId = purchaseId!!,
+                    onEdit = { purchaseFormId = it },
+                    onDeleted = { purchaseId = null }
+                )
                 secondary == "customers" -> PeopleScreen(isSupplier = false)
                 secondary == "suppliers" -> PeopleScreen(isSupplier = true)
-                secondary == "purchases" -> OrdersScreen(isPurchase = true) { purchaseId = it }
+                secondary == "purchases" -> OrdersScreen(
+                    isPurchase = true,
+                    onOpen = { purchaseId = it },
+                    onCreate = { purchaseFormId = -1 }
+                )
                 secondary == "quotations" -> QuotationsScreen(
                     onOpen = { quotationId = it },
                     onCreate = { quotationFormId = -1 }

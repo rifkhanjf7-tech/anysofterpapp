@@ -52,7 +52,12 @@ data class VariantDraft(
     val barcode: String = "",
     val price: String = "",
     val cost: String = "",
-    val stock: String = ""
+    val stock: String = "",
+    val warrantyDays: String = "",
+    /** Serial/IMEI units for this variant (one per unit of stock). */
+    val serials: List<String> = emptyList(),
+    /** Serials already SOLD/RETURNED on the server: shown locked. */
+    val lockedSerials: Set<String> = emptySet()
 )
 
 private fun lookupOptions(rows: List<JSONObject>, vararg nameKeys: String): List<Pair<Int, String>> =
@@ -195,6 +200,7 @@ fun ProductFormScreen(productId: Int?, onSaved: () -> Unit) {
                 if (rows.isNotEmpty()) {
                     variants.clear()
                     rows.forEach { v ->
+                        val serialRows = v.arr("serials")
                         variants.add(
                             VariantDraft(
                                 id = v.i("id").takeIf { it > 0 },
@@ -203,7 +209,15 @@ fun ProductFormScreen(productId: Int?, onSaved: () -> Unit) {
                                 barcode = v.s("barcode") ?: "",
                                 price = fmtInput(v.d("price")),
                                 cost = fmtInput(v.d("cost_price")),
-                                stock = fmtInput(v.d("stock"))
+                                stock = fmtInput(v.d("stock")),
+                                warrantyDays = fmtInput(v.d("warranty_days")),
+                                serials = serialRows.mapNotNull {
+                                    it.s("imei_serial") ?: it.s("serial")
+                                },
+                                lockedSerials = serialRows.filter {
+                                    val st = it.s("status")?.uppercase()
+                                    st == "SOLD" || st == "RETURNED"
+                                }.mapNotNull { it.s("imei_serial") ?: it.s("serial") }.toSet()
                             )
                         )
                     }
@@ -230,6 +244,19 @@ fun ProductFormScreen(productId: Int?, onSaved: () -> Unit) {
             error = "Product name is required."
             return
         }
+        val allSerials = variants.flatMap { it.serials }
+        if (allSerials.size != allSerials.distinctBy { it.lowercase() }.size) {
+            error = "The same serial / IMEI is entered more than once."
+            return
+        }
+        variants.forEachIndexed { idx, v ->
+            val stockQty = parseAmount(v.stock)
+            if (v.serials.isNotEmpty() && stockQty > 0 && v.serials.size > stockQty) {
+                error = "Variant ${idx + 1}: ${v.serials.size} serials but stock is " +
+                    "${qty(stockQty)}. Remove serials or increase stock."
+                return
+            }
+        }
         saving = true
         error = null
         scope.launch {
@@ -243,6 +270,9 @@ fun ProductFormScreen(productId: Int?, onSaved: () -> Unit) {
                 }
                 val variantsJson = JSONArray()
                 variants.forEach { v ->
+                    // Serials entered with no stock typed: stock = unit count.
+                    val stockQty = parseAmount(v.stock).takeIf { it > 0 }
+                        ?: v.serials.size.toDouble()
                     val o = JSONObject()
                         .put("variant_name", v.name.trim().ifBlank { "Default" })
                         .put("name", v.name.trim().ifBlank { "Default" })
@@ -252,8 +282,10 @@ fun ProductFormScreen(productId: Int?, onSaved: () -> Unit) {
                         .put("price", parseAmount(v.price))
                         .put("selling_price", parseAmount(v.price))
                         .put("cost_price", parseAmount(v.cost))
-                        .put("stock", parseAmount(v.stock))
-                        .put("quantity", parseAmount(v.stock))
+                        .put("stock", stockQty)
+                        .put("quantity", stockQty)
+                        .put("warranty_days", parseAmount(v.warrantyDays).toInt())
+                        .put("serials", JSONArray(v.serials))
                     if (v.id != null) o.put("id", v.id)
                     variantsJson.put(o)
                 }
@@ -411,10 +443,26 @@ fun ProductFormScreen(productId: Int?, onSaved: () -> Unit) {
                         Box(Modifier.weight(1f)) {
                             AmountField("Cost (Rs.)", v.cost, { variants[idx] = v.copy(cost = it) })
                         }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Box(Modifier.weight(1f)) {
                             AmountField("Stock", v.stock, { variants[idx] = v.copy(stock = it) })
                         }
+                        Box(Modifier.weight(1f)) {
+                            AmountField("Warranty (days)", v.warrantyDays, { variants[idx] = v.copy(warrantyDays = it) })
+                        }
                     }
+                    SerialEntryList(
+                        serials = v.serials,
+                        expectedCount = parseAmount(v.stock).toInt()
+                            .takeIf { it > 0 } ?: v.serials.size,
+                        onChange = { updated ->
+                            if (idx in variants.indices) {
+                                variants[idx] = variants[idx].copy(serials = updated)
+                            }
+                        },
+                        locked = v.lockedSerials
+                    )
                 }
             }
         }

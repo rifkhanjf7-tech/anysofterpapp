@@ -47,7 +47,10 @@ data class CartItem(
     val unitPrice: Double = 0.0,
     /** "percent" or "amount" (Rs.) — matches the API discount_type. */
     val discountType: String = "amount",
-    val discountValue: Double = 0.0
+    val discountValue: Double = 0.0,
+    /** Picked serial/IMEI units for this line (POS serial picker / scan). */
+    val serialIds: List<Int> = emptyList(),
+    val serials: List<String> = emptyList()
 ) {
     val key: String get() = "$productId/${variantId ?: 0}"
     val grossTotal: Double get() = qty * unitPrice
@@ -72,7 +75,11 @@ fun MutableList<CartItem>.addCartItem(item: CartItem) {
     val idx = indexOfFirst { it.key == item.key }
     if (idx >= 0) {
         val old = this[idx]
-        this[idx] = old.copy(qty = old.qty + item.qty)
+        this[idx] = old.copy(
+            qty = old.qty + item.qty,
+            serialIds = (old.serialIds + item.serialIds).distinct(),
+            serials = (old.serials + item.serials).distinct()
+        )
     } else {
         add(item)
     }
@@ -80,6 +87,16 @@ fun MutableList<CartItem>.addCartItem(item: CartItem) {
 
 fun cartItemFrom(product: JSONObject, variant: JSONObject?): CartItem {
     val price = variant?.d("price")?.takeIf { it > 0 } ?: product.d("price")
+    // Barcode lookup by IMEI returns variant.matched_serial — carry that unit
+    // into the cart so checkout sells exactly the scanned serial.
+    val matched = variant?.optJSONObject("matched_serial")
+    val matchedText = matched?.s("imei_serial") ?: matched?.s("serial")
+        ?: variant?.s("imei_serial")?.takeIf { variant.i("serial_id") > 0 }
+    val matchedId = matched?.i("id")?.takeIf { it > 0 }
+        ?: variant?.i("serial_id")?.takeIf { it > 0 }
+    val matchedStatus = matched?.s("status") ?: variant?.s("serial_status")
+    val usable = matchedText != null &&
+        (matchedStatus == null || matchedStatus.equals("AVAILABLE", true))
     return CartItem(
         productId = product.i("id"),
         variantId = variant?.i("id")?.takeIf { it > 0 },
@@ -87,7 +104,9 @@ fun cartItemFrom(product: JSONObject, variant: JSONObject?): CartItem {
         variantName = variant?.s("variant_name") ?: variant?.s("name"),
         sku = variant?.s("sku") ?: product.s("sku"),
         qty = 1.0,
-        unitPrice = price
+        unitPrice = price,
+        serialIds = if (usable && matchedId != null) listOf(matchedId) else emptyList(),
+        serials = if (usable && matchedText != null) listOf(matchedText) else emptyList()
     )
 }
 
@@ -144,10 +163,10 @@ fun VariantPickerDialog(
     )
 }
 
-/** Customer search + quick-add. onPick(null, "Walk-in") for walk-in. */
+/** Customer search + quick-add. onPick(id, name, phone); id null = walk-in. */
 @Composable
 fun CustomerPickerDialog(
-    onPick: (Int?, String) -> Unit,
+    onPick: (Int?, String, String?) -> Unit,
     onDismiss: () -> Unit
 ) {
     var search by remember { mutableStateOf("") }
@@ -188,7 +207,7 @@ fun CustomerPickerDialog(
                 if (showQuickAdd) {
                     FormField("Customer name *", newName, { newName = it })
                     Spacer(Modifier.height(10.dp))
-                    FormField("Phone", newPhone, { newPhone = it }, keyboardType = KeyboardType.Phone)
+                    FormField("Phone *", newPhone, { newPhone = it }, keyboardType = KeyboardType.Phone)
                     if (error != null) {
                         Spacer(Modifier.height(8.dp))
                         MessageBanner(error, isError = true)
@@ -201,6 +220,10 @@ fun CustomerPickerDialog(
                                 error = "Enter the customer name."
                                 return@PrimaryButton
                             }
+                            if (newPhone.isBlank()) {
+                                error = "Enter the customer phone number."
+                                return@PrimaryButton
+                            }
                             saving = true
                             error = null
                             scope.launch {
@@ -209,9 +232,21 @@ fun CustomerPickerDialog(
                                         .put("name", newName.trim())
                                         .put("customer_name", newName.trim())
                                         .put("phone", newPhone.trim())
-                                    val resp = Api.postRoute("customers", body)
+                                    // pos/quick-customer: duplicate phone selects
+                                    // the existing customer. Fall back to the
+                                    // plain create on older servers.
+                                    val resp = try {
+                                        Api.postRoute("pos/quick-customer", body)
+                                    } catch (e: ApiException) {
+                                        if (e.code == 404) Api.postRoute("customers", body) else throw e
+                                    }
+                                    val obj = objOf(resp, "customer")
                                     val id = idOf(resp, "customer")
-                                    onPick(if (id > 0) id else null, newName.trim())
+                                    onPick(
+                                        if (id > 0) id else null,
+                                        obj.s("name") ?: obj.s("customer_name") ?: newName.trim(),
+                                        obj.s("phone") ?: newPhone.trim()
+                                    )
                                 } catch (e: Exception) {
                                     error = e.message ?: "Could not add customer."
                                 } finally {
@@ -227,7 +262,7 @@ fun CustomerPickerDialog(
                 } else {
                     SearchField(search, { search = it }, "Search customer / phone...")
                     Spacer(Modifier.height(10.dp))
-                    AppCard(onClick = { onPick(null, "Walk-in Customer") }) {
+                    AppCard(onClick = { onPick(null, "Walk-in Customer", null) }) {
                         Text("Walk-in Customer", fontWeight = FontWeight.SemiBold, color = Ink)
                     }
                     Spacer(Modifier.height(8.dp))
@@ -246,7 +281,7 @@ fun CustomerPickerDialog(
                         ) {
                             items(rows.size) { idx ->
                                 val c = rows[idx]
-                                AppCard(onClick = { onPick(c.i("id"), c.s("name") ?: "-") }) {
+                                AppCard(onClick = { onPick(c.i("id"), c.s("name") ?: "-", c.s("phone")) }) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Column(Modifier.weight(1f)) {
                                             Text(

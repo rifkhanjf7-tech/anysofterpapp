@@ -3,6 +3,7 @@
 package com.anysoft.erppro
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -28,6 +30,8 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Print
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.PauseCircle
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material3.AlertDialog
@@ -38,6 +42,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -102,7 +107,22 @@ fun PosScreen() {
     val cart = remember { mutableStateListOf<CartItem>() }
     var customerId by remember { mutableStateOf<Int?>(null) }
     var customerName by remember { mutableStateOf("Walk-in Customer") }
+    var customerPhone by remember { mutableStateOf<String?>(null) }
+    var walkingName by remember { mutableStateOf("") }
+    var walkingPhone by remember { mutableStateOf("") }
+    var walkingEmail by remember { mutableStateOf("") }
     var showCustomerPicker by remember { mutableStateOf(false) }
+    // POS config / salesman / sale date / tax (API 2.4)
+    var posConfig by remember { mutableStateOf<JSONObject?>(null) }
+    var applyTax by remember { mutableStateOf(false) }
+    var salesmen by remember { mutableStateOf<List<Pair<Int, String>>>(emptyList()) }
+    var salesmanId by remember { mutableStateOf<Int?>(Prefs.user()?.i("id")?.takeIf { it > 0 }) }
+    var saleDate by remember { mutableStateOf(todayIso()) }
+    // Hold / draft bills
+    var heldCount by remember { mutableStateOf(0) }
+    var showHeld by remember { mutableStateOf(false) }
+    var holding by remember { mutableStateOf(false) }
+    var serialPickerIndex by remember { mutableStateOf<Int?>(null) }
     var orderDiscount by remember { mutableStateOf("") }
     var billDiscountType by remember { mutableStateOf("amount") }
     var note by remember { mutableStateOf("") }
@@ -129,9 +149,15 @@ fun PosScreen() {
     val itemDiscounts = cart.sumOf { it.discountAmount }
     val afterItemDiscounts = (subtotal - itemDiscounts).coerceAtLeast(0.0)
     val orderDisc = discountAmountFor(afterItemDiscounts, billDiscountType, parseAmount(orderDiscount))
-    // No tax is applied in the app today; the server returns tax_amount and
-    // it is shown on the success screen when present.
-    val total = (afterItemDiscounts - orderDisc).coerceAtLeast(0.0)
+    // Tax per pos/config (web formula: % on subtotal - discounts, added on
+    // top). The toggle defaults to the store tax setting; checkout sends
+    // apply_tax so the server computes the same amount.
+    val taxEnabledInConfig = posConfig?.b("tax_enabled") == true
+    val taxPercent = posConfig?.d("tax_percentage") ?: 0.0
+    val taxName = posConfig?.s("tax_name") ?: "Tax"
+    val taxableBase = (afterItemDiscounts - orderDisc).coerceAtLeast(0.0)
+    val taxAmount = if (applyTax && taxEnabledInConfig) taxableBase * taxPercent / 100.0 else 0.0
+    val total = taxableBase + taxAmount
     val paidTotal = payments.filter { it.method != 6 }.sumOf { parseAmount(it.amount) }
     val creditTotal = payments.filter { it.method == 6 }.sumOf { parseAmount(it.amount) }
     val remaining = (total - paidTotal - creditTotal).coerceAtLeast(0.0)
@@ -166,8 +192,33 @@ fun PosScreen() {
         delay(350)
         loadProducts()
     }
+    suspend fun refreshHeldCount() {
+        try {
+            heldCount = jsonListOf(Api.getRoute("pos/drafts")).size
+        } catch (e: Exception) {
+            // older server without drafts: hide the count
+        }
+    }
+
     LaunchedEffect(Unit) {
         banks = loadBanks()
+        try {
+            val cfg = objOf(Api.getRoute("pos/config"))
+            posConfig = cfg
+            applyTax = cfg.b("tax_enabled")
+        } catch (e: Exception) {
+            // older server: no tax toggle
+        }
+        try {
+            salesmen = jsonListOf(Api.getRoute("pos/salesmen")).mapNotNull { u ->
+                val id = u.i("id")
+                if (id > 0) id to (u.s("username") ?: u.s("name") ?: "User $id") else null
+            }
+            if (salesmanId == null) salesmanId = salesmen.firstOrNull()?.first
+        } catch (e: Exception) {
+            // salesman picker stays hidden
+        }
+        refreshHeldCount()
     }
 
     fun addProduct(product: JSONObject) {
@@ -213,8 +264,33 @@ fun PosScreen() {
                     if (product == null) {
                         showMsg("No product found for barcode $code", true)
                     } else {
-                        cart.addCartItem(cartItemFrom(product, variant))
-                        showMsg("Added ${product.s("name") ?: code}", false)
+                        // Scanned IMEI: sell exactly that unit; refuse units
+                        // that are not AVAILABLE or already in the cart.
+                        val matched = variant?.optJSONObject("matched_serial")
+                        val matchedText = matched?.s("imei_serial") ?: matched?.s("serial")
+                        val matchedStatus = matched?.s("status") ?: variant?.s("serial_status")
+                        when {
+                            matchedText != null && matchedStatus != null &&
+                                !matchedStatus.equals("AVAILABLE", true) ->
+                                showMsg(
+                                    "Serial $matchedText is $matchedStatus and cannot be sold.",
+                                    true
+                                )
+                            matchedText != null && cart.any { item ->
+                                item.serials.any { it.equals(matchedText, true) }
+                            } -> showMsg("Serial $matchedText is already in the cart.", true)
+                            else -> {
+                                cart.addCartItem(cartItemFrom(product, variant))
+                                showMsg(
+                                    if (matchedText != null) {
+                                        "Added ${product.s("name") ?: code} (S/N $matchedText)"
+                                    } else {
+                                        "Added ${product.s("name") ?: code}"
+                                    },
+                                    false
+                                )
+                            }
+                        }
                     }
                 } catch (e: Exception) {
                     showMsg(e.message ?: "Barcode lookup failed for $code", true)
@@ -230,6 +306,12 @@ fun PosScreen() {
         cart.clear()
         customerId = null
         customerName = "Walk-in Customer"
+        customerPhone = null
+        walkingName = ""
+        walkingPhone = ""
+        walkingEmail = ""
+        saleDate = todayIso()
+        applyTax = posConfig?.b("tax_enabled") == true
         orderDiscount = ""
         billDiscountType = "amount"
         note = ""
@@ -289,6 +371,12 @@ fun PosScreen() {
                 .put("discount_value", item.discountValue)
             if (item.variantId != null) o.put("variant_id", item.variantId)
             else o.put("variant_id", JSONObject.NULL)
+            if (item.serialIds.isNotEmpty()) {
+                o.put("serial_ids", JSONArray(item.serialIds))
+            }
+            if (item.serials.isNotEmpty()) {
+                o.put("serials", JSONArray(item.serials))
+            }
             itemsJson.put(o)
         }
         val paymentsJson = JSONArray()
@@ -314,7 +402,16 @@ fun PosScreen() {
             .put("discount_value", parseAmount(orderDiscount))
             .put("payments", paymentsJson)
         if (customerId != null) body.put("customer_id", customerId)
-        else body.put("customer_id", JSONObject.NULL)
+        else {
+            body.put("customer_id", JSONObject.NULL)
+            if (walkingName.isNotBlank()) body.put("walking_name", walkingName.trim())
+            if (walkingPhone.isNotBlank()) body.put("walking_phone", walkingPhone.trim())
+            if (walkingEmail.isNotBlank()) body.put("walking_email", walkingEmail.trim())
+        }
+        if (applyTax && taxEnabledInConfig) body.put("apply_tax", true)
+        else body.put("tax_amount", 0)
+        if (salesmanId != null) body.put("salesman_id", salesmanId)
+        if (saleDate.isNotBlank()) body.put("sale_date", saleDate)
         if (note.isNotBlank()) body.put("note", note.trim())
 
         val cartSnapshot = cart.toList()
@@ -380,6 +477,10 @@ fun PosScreen() {
                 orderDiscount = ""
                 billDiscountType = "amount"
                 note = ""
+                walkingName = ""
+                walkingPhone = ""
+                walkingEmail = ""
+                saleDate = todayIso()
                 idempotencyKey = UUID.randomUUID().toString()
                 stage = PosStage.SUCCESS
             } catch (e: Exception) {
@@ -389,6 +490,107 @@ fun PosScreen() {
                 checkoutLoading = false
             }
         }
+    }
+
+    fun holdBill() {
+        if (cart.isEmpty() || holding) return
+        holding = true
+        scope.launch {
+            try {
+                val itemsJson = JSONArray()
+                cart.forEach { item ->
+                    val o = JSONObject()
+                        .put("variant_id", item.variantId ?: JSONObject.NULL)
+                        .put("qty", item.qty)
+                        .put("unit_price", item.unitPrice)
+                        .put("discount_type", item.discountType)
+                        .put("discount_value", item.discountValue)
+                    if (item.serialIds.isNotEmpty()) o.put("serial_ids", JSONArray(item.serialIds))
+                    if (item.serials.isNotEmpty()) o.put("serials", JSONArray(item.serials))
+                    itemsJson.put(o)
+                }
+                val body = JSONObject()
+                    .put("items", itemsJson)
+                    .put("discount_type", billDiscountType)
+                    .put("discount_value", parseAmount(orderDiscount))
+                    .put("apply_tax", applyTax && taxEnabledInConfig)
+                if (customerId != null) body.put("customer_id", customerId)
+                else {
+                    body.put("customer_id", JSONObject.NULL)
+                    if (walkingName.isNotBlank()) body.put("walking_name", walkingName.trim())
+                    if (walkingPhone.isNotBlank()) body.put("walking_phone", walkingPhone.trim())
+                    if (walkingEmail.isNotBlank()) body.put("walking_email", walkingEmail.trim())
+                }
+                if (salesmanId != null) body.put("salesman_id", salesmanId)
+                if (saleDate.isNotBlank()) body.put("sale_date", saleDate)
+                if (note.isNotBlank()) body.put("note", note.trim())
+                val resp = objOf(Api.postRoute("pos/drafts", body), "draft")
+                val ref = resp.s("hold_ref") ?: "held bill"
+                cart.clear()
+                customerId = null
+                customerName = "Walk-in Customer"
+                customerPhone = null
+                walkingName = ""
+                walkingPhone = ""
+                walkingEmail = ""
+                orderDiscount = ""
+                billDiscountType = "amount"
+                note = ""
+                saleDate = todayIso()
+                payments.clear()
+                payments.add(PaymentRow(id = nextPaymentId++, method = 1, chequeDate = todayIso()))
+                idempotencyKey = UUID.randomUUID().toString()
+                refreshHeldCount()
+                stage = PosStage.PRODUCTS
+                showMsg("Bill held: $ref", false)
+            } catch (e: Exception) {
+                showMsg(e.message ?: "Could not hold this bill.", true)
+            } finally {
+                holding = false
+            }
+        }
+    }
+
+    fun resumeDraft(draft: JSONObject) {
+        cart.clear()
+        draft.arr("items").forEach { li ->
+            cart.add(
+                CartItem(
+                    productId = li.i("product_id"),
+                    variantId = li.i("variant_id").takeIf { it > 0 },
+                    productName = li.s("product_name") ?: li.s("name") ?: "-",
+                    variantName = li.s("variant_name"),
+                    sku = li.s("sku"),
+                    qty = li.d("qty").takeIf { it > 0 } ?: li.d("quantity").takeIf { it > 0 } ?: 1.0,
+                    unitPrice = li.d("unit_price").takeIf { it > 0 } ?: li.d("price"),
+                    discountType = li.s("discount_type") ?: "amount",
+                    discountValue = li.d("discount_value"),
+                    serialIds = li.intArr("serial_ids"),
+                    serials = li.strArr("serials")
+                )
+            )
+        }
+        customerId = draft.i("customer_id").takeIf { it > 0 }
+        customerName = draft.s("customer_name")
+            ?: if (customerId != null) "Customer" else "Walk-in Customer"
+        customerPhone = null
+        walkingName = draft.s("walking_name") ?: ""
+        walkingPhone = draft.s("walking_phone") ?: ""
+        walkingEmail = draft.s("walking_email") ?: ""
+        billDiscountType = draft.s("discount_type") ?: "amount"
+        orderDiscount = fmtInput(draft.d("discount_value"))
+        if (draft.has("apply_tax")) applyTax = draft.b("apply_tax") && taxEnabledInConfig
+        draft.i("salesman_id").takeIf { it > 0 }?.let { salesmanId = it }
+        saleDate = draft.s("sale_date")?.take(10)?.ifBlank { todayIso() } ?: todayIso()
+        note = draft.s("note") ?: ""
+        payments.clear()
+        payments.add(PaymentRow(id = nextPaymentId++, method = 1, chequeDate = todayIso()))
+        idempotencyKey = UUID.randomUUID().toString()
+        checkoutError = null
+        showHeld = false
+        stage = PosStage.CART
+        showMsg("Resumed ${draft.s("hold_ref") ?: "held bill"}", false)
+        scope.launch { refreshHeldCount() }
     }
 
     BackHandler(enabled = stage != PosStage.PRODUCTS) {
@@ -424,9 +626,10 @@ fun PosScreen() {
     }
     if (showCustomerPicker) {
         CustomerPickerDialog(
-            onPick = { id, name ->
+            onPick = { id, name, phone ->
                 customerId = id
                 customerName = name
+                customerPhone = phone
                 showCustomerPicker = false
             },
             onDismiss = { showCustomerPicker = false }
@@ -443,6 +646,35 @@ fun PosScreen() {
             },
             onDismiss = { pickerProduct = null }
         )
+    }
+
+    if (showHeld) {
+        HeldBillsDialog(
+            onResume = { draft -> resumeDraft(draft) },
+            onChanged = { scope.launch { refreshHeldCount() } },
+            onDismiss = { showHeld = false }
+        )
+    }
+    serialPickerIndex?.let { idx ->
+        val item = cart.getOrNull(idx)
+        if (item != null && item.variantId != null) {
+            SerialPickerDialog(
+                variantId = item.variantId,
+                productName = item.displayName,
+                maxPick = item.qty.toInt().coerceAtLeast(1),
+                initialIds = item.serialIds,
+                initialSerials = item.serials,
+                onPick = { ids, texts ->
+                    if (idx in cart.indices) {
+                        cart[idx] = cart[idx].copy(serialIds = ids, serials = texts)
+                    }
+                    serialPickerIndex = null
+                },
+                onDismiss = { serialPickerIndex = null }
+            )
+        } else {
+            serialPickerIndex = null
+        }
     }
 
     when (stage) {
@@ -466,6 +698,19 @@ fun PosScreen() {
                         Icon(Icons.Filled.QrCodeScanner, contentDescription = "Scan barcode")
                     }
                 }
+            }
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = { showHeld = true },
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth().height(44.dp)
+            ) {
+                Icon(Icons.Filled.History, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    if (heldCount > 0) "Held bills ($heldCount)" else "Held bills",
+                    fontWeight = FontWeight.Bold
+                )
             }
             if (message != null) {
                 Spacer(Modifier.height(8.dp))
@@ -519,8 +764,18 @@ fun PosScreen() {
                                         p.s("sku")?.let {
                                             Text("SKU: $it", color = Grey, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         }
-                                        Spacer(Modifier.height(4.dp))
-                                        Text(rs(p.d("price")), fontWeight = FontWeight.Bold, color = Blue)
+                                        Spacer(Modifier.height(6.dp))
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text(rs(p.d("price")), fontWeight = FontWeight.ExtraBold, color = Blue, fontSize = 15.sp)
+                                            Spacer(Modifier.weight(1f))
+                                            Box(
+                                                Modifier.size(26.dp)
+                                                    .background(Blue, RoundedCornerShape(8.dp)),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(Icons.Filled.Add, contentDescription = "Add", tint = Color.White, modifier = Modifier.size(17.dp))
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -561,6 +816,48 @@ fun PosScreen() {
                 }
             }
             Spacer(Modifier.height(10.dp))
+            AppCard {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (customerId == null) {
+                        Text("Walking customer (optional)", fontWeight = FontWeight.SemiBold, color = Ink, fontSize = 14.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Box(Modifier.weight(1f)) {
+                                FormField("Name", walkingName, { walkingName = it })
+                            }
+                            Box(Modifier.weight(1f)) {
+                                FormField(
+                                    "Phone", walkingPhone, { walkingPhone = it },
+                                    keyboardType = androidx.compose.ui.text.input.KeyboardType.Phone
+                                )
+                            }
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (salesmen.isNotEmpty()) {
+                            Box(Modifier.weight(1f)) {
+                                IdDropdown(
+                                    "Salesman", salesmen, salesmanId,
+                                    onSelect = { salesmanId = it },
+                                    allowNone = false
+                                )
+                            }
+                        }
+                        Box(Modifier.weight(1f)) {
+                            DateField("Sale date", saleDate, { saleDate = it })
+                        }
+                    }
+                    if (taxEnabledInConfig) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("$taxName ${qty(taxPercent)}%", fontWeight = FontWeight.SemiBold, color = Ink, fontSize = 14.sp)
+                                Text("Add tax on top of the discounted total", color = Grey, fontSize = 12.sp)
+                            }
+                            Switch(checked = applyTax, onCheckedChange = { applyTax = it })
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
             if (message != null) {
                 MessageBanner(message, messageIsError)
                 Spacer(Modifier.height(8.dp))
@@ -578,7 +875,10 @@ fun PosScreen() {
                             CartLine(
                                 item = item,
                                 onUpdate = { cart[idx] = it },
-                                onRemove = { cart.removeAt(idx) }
+                                onRemove = { cart.removeAt(idx) },
+                                onPickSerials = if (item.variantId != null) {
+                                    { serialPickerIndex = idx }
+                                } else null
                             )
                         }
                         item { Spacer(Modifier.height(4.dp)) }
@@ -600,7 +900,25 @@ fun PosScreen() {
                     KeyValue("Subtotal", rs(subtotal))
                     if (itemDiscounts > 0) KeyValue("Item discounts", "-${rs(itemDiscounts)}", Red)
                     if (orderDisc > 0) KeyValue("Bill discount", "-${rs(orderDisc)}", Red)
+                    if (taxAmount > 0) KeyValue("$taxName ${qty(taxPercent)}%", "+${rs(taxAmount)}")
                     KeyValue("Grand total", rs(total), Blue, bold = true)
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            OutlinedButton(
+                onClick = { holdBill() },
+                enabled = cart.isNotEmpty() && !holding,
+                modifier = Modifier.fillMaxWidth().height(48.dp),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                if (holding) {
+                    CircularProgressIndicator(color = Blue, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Holding...", fontWeight = FontWeight.Bold)
+                } else {
+                    Icon(Icons.Filled.PauseCircle, contentDescription = null, modifier = Modifier.size(19.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Hold bill", fontWeight = FontWeight.Bold)
                 }
             }
             Spacer(Modifier.height(10.dp))
@@ -645,6 +963,10 @@ fun PosScreen() {
                     KeyValue("Subtotal", rs(subtotal))
                     if (itemDiscounts > 0) KeyValue("Item discounts", "-${rs(itemDiscounts)}", Red)
                     if (orderDisc > 0) KeyValue("Bill discount", "-${rs(orderDisc)}", Red)
+                    if (taxAmount > 0) KeyValue("$taxName ${qty(taxPercent)}%", "+${rs(taxAmount)}")
+                    if (customerId == null && walkingName.isNotBlank()) {
+                        KeyValue("Walking", walkingName + if (walkingPhone.isNotBlank()) " • $walkingPhone" else "")
+                    }
                     KeyValue("Grand total", rs(total), Blue, bold = true)
                 }
             }
@@ -825,6 +1147,23 @@ fun PosScreen() {
                     onDismiss = { showPreview = false }
                 )
             }
+            if ((success?.i("earned_points") ?: 0) > 0) {
+                Spacer(Modifier.height(8.dp))
+                Badge("Loyalty points earned: ${success!!.i("earned_points")}", AmberLight, Amber)
+            }
+            Spacer(Modifier.height(10.dp))
+            WhatsAppButton(
+                phone = whatsAppPhoneOf(
+                    success?.s("whatsapp_phone"),
+                    success?.s("customer_phone"),
+                    success?.s("phone"),
+                    customerPhone,
+                    walkingPhone
+                ),
+                text = success?.let { invoiceWhatsAppText(it) } ?: "",
+                label = "Send invoice on WhatsApp"
+            )
+            Spacer(Modifier.height(10.dp))
             OutlinedButton(
                 onClick = { showPreview = true },
                 enabled = lastReceipt != null,
@@ -866,7 +1205,12 @@ fun PosScreen() {
 }
 
 @Composable
-fun CartLine(item: CartItem, onUpdate: (CartItem) -> Unit, onRemove: () -> Unit) {
+fun CartLine(
+    item: CartItem,
+    onUpdate: (CartItem) -> Unit,
+    onRemove: () -> Unit,
+    onPickSerials: (() -> Unit)? = null
+) {
     var showEdit by remember { mutableStateOf(false) }
     if (showEdit) {
         var price by remember { mutableStateOf(fmtInput(item.unitPrice)) }
@@ -934,10 +1278,65 @@ fun CartLine(item: CartItem, onUpdate: (CartItem) -> Unit, onRemove: () -> Unit)
                 }
                 Text(rs(item.lineTotal), fontWeight = FontWeight.Bold, color = Blue)
             }
+            if (item.serials.isNotEmpty()) {
+                Spacer(Modifier.height(6.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    item.serials.forEach { serial ->
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .background(GreenLight, RoundedCornerShape(9.dp))
+                                .padding(horizontal = 9.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "S/N: $serial", color = Green, fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f),
+                                maxLines = 1, overflow = TextOverflow.Ellipsis
+                            )
+                            IconButton(
+                                onClick = {
+                                    val idx = item.serials.indexOf(serial)
+                                    onUpdate(
+                                        item.copy(
+                                            serials = item.serials.filterIndexed { i, _ -> i != idx },
+                                            serialIds = item.serialIds.filterIndexed { i, _ -> i != idx }
+                                        )
+                                    )
+                                },
+                                modifier = Modifier.size(28.dp)
+                            ) {
+                                Icon(Icons.Filled.Close, contentDescription = "Remove serial", tint = Red, modifier = Modifier.size(15.dp))
+                            }
+                        }
+                    }
+                }
+            }
+            if (onPickSerials != null) {
+                Spacer(Modifier.height(6.dp))
+                OutlinedButton(
+                    onClick = onPickSerials,
+                    shape = RoundedCornerShape(11.dp),
+                    modifier = Modifier.fillMaxWidth().height(40.dp)
+                ) {
+                    Icon(Icons.Filled.QrCodeScanner, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        "Serial / IMEI (${item.serials.size}/${qty(item.qty)})",
+                        fontWeight = FontWeight.Bold, fontSize = 13.sp
+                    )
+                }
+            }
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 QtyStepper(item.qty, { q ->
-                    if (q <= 0) onRemove() else onUpdate(item.copy(qty = q))
+                    if (q <= 0) onRemove() else onUpdate(
+                        item.copy(
+                            qty = q,
+                            serials = item.serials.take(q.toInt().coerceAtLeast(0)),
+                            serialIds = item.serialIds.take(q.toInt().coerceAtLeast(0))
+                        )
+                    )
                 })
                 Spacer(Modifier.weight(1f))
                 IconButton(onClick = { showEdit = true }) {
@@ -978,4 +1377,169 @@ fun DiscountInput(
             )
         }
     }
+}
+
+/** Held (draft) bills: list, resume (server deletes on resume), delete. */
+@Composable
+fun HeldBillsDialog(
+    onResume: (JSONObject) -> Unit,
+    onChanged: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    var rows by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var busyId by remember { mutableStateOf<Int?>(null) }
+    var confirmDelete by remember { mutableStateOf<JSONObject?>(null) }
+    val scope = rememberCoroutineScope()
+
+    suspend fun load() {
+        loading = true
+        error = null
+        try {
+            rows = jsonListOf(Api.getRoute("pos/drafts"))
+        } catch (e: Exception) {
+            error = e.message ?: "Could not load held bills."
+        } finally {
+            loading = false
+        }
+    }
+
+    LaunchedEffect(Unit) { load() }
+
+    confirmDelete?.let { draft ->
+        ConfirmDialog(
+            title = "Delete held bill?",
+            message = "Held bill ${draft.s("hold_ref") ?: ""} will be deleted.",
+            confirmLabel = "Delete",
+            busy = busyId != null,
+            onConfirm = {
+                busyId = draft.i("id")
+                scope.launch {
+                    try {
+                        Api.deleteRoute("pos/drafts/${draft.i("id")}")
+                        confirmDelete = null
+                        onChanged()
+                        load()
+                    } catch (e: Exception) {
+                        error = e.message ?: "Could not delete held bill."
+                        confirmDelete = null
+                    } finally {
+                        busyId = null
+                    }
+                }
+            },
+            onDismiss = { confirmDelete = null }
+        )
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Held bills", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(Modifier.fillMaxWidth()) {
+                when {
+                    loading -> Row(
+                        Modifier.fillMaxWidth().padding(18.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        CircularProgressIndicator(color = Blue, modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.width(10.dp))
+                        Text("Loading held bills...", color = Grey)
+                    }
+                    error != null && rows.isEmpty() -> MessageBanner(error, isError = true)
+                    rows.isEmpty() -> EmptyBox("No held bills. Use Hold bill in the cart to park a sale.")
+                    else -> LazyColumn(
+                        Modifier.fillMaxWidth().heightIn(max = 380.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(rows.size) { idx ->
+                            val draft = rows[idx]
+                            AppCard {
+                                Column {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Column(Modifier.weight(1f)) {
+                                            Text(
+                                                draft.s("hold_ref") ?: "Held bill #${draft.i("id")}",
+                                                fontWeight = FontWeight.Bold, color = Ink
+                                            )
+                                            Text(
+                                                draft.s("customer_name")
+                                                    ?: draft.s("walking_name")
+                                                    ?: "Walk-in Customer",
+                                                color = Grey, fontSize = 13.sp,
+                                                maxLines = 1, overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                prettyDateTime(draft.s("created_at")) +
+                                                    if (draft.i("item_count") > 0) "  •  ${draft.i("item_count")} items" else "",
+                                                color = Grey, fontSize = 12.sp
+                                            )
+                                        }
+                                        Text(
+                                            rs(draft.d("grand_total").takeIf { it > 0 } ?: draft.d("total")),
+                                            fontWeight = FontWeight.Bold, color = Blue
+                                        )
+                                    }
+                                    Spacer(Modifier.height(8.dp))
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Button(
+                                            onClick = {
+                                                busyId = draft.i("id")
+                                                scope.launch {
+                                                    try {
+                                                        val full = objOf(
+                                                            Api.postRoute(
+                                                                "pos/drafts/${draft.i("id")}/resume",
+                                                                JSONObject()
+                                                            ),
+                                                            "draft"
+                                                        )
+                                                        onResume(full)
+                                                    } catch (e: Exception) {
+                                                        error = e.message ?: "Could not resume held bill."
+                                                    } finally {
+                                                        busyId = null
+                                                    }
+                                                }
+                                            },
+                                            enabled = busyId == null,
+                                            modifier = Modifier.weight(1.4f).height(42.dp),
+                                            shape = RoundedCornerShape(11.dp),
+                                            colors = ButtonDefaults.buttonColors(containerColor = Green)
+                                        ) {
+                                            if (busyId == draft.i("id")) {
+                                                CircularProgressIndicator(
+                                                    color = Color.White,
+                                                    modifier = Modifier.size(16.dp), strokeWidth = 2.dp
+                                                )
+                                                Spacer(Modifier.width(6.dp))
+                                            }
+                                            Text("Resume", fontWeight = FontWeight.Bold)
+                                        }
+                                        OutlinedButton(
+                                            onClick = { confirmDelete = draft },
+                                            enabled = busyId == null,
+                                            modifier = Modifier.weight(1f).height(42.dp),
+                                            shape = RoundedCornerShape(11.dp)
+                                        ) {
+                                            Icon(Icons.Filled.Delete, contentDescription = null, tint = Red, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("Delete", color = Red, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                if (error != null && rows.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    MessageBanner(error, isError = true)
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } }
+    )
 }

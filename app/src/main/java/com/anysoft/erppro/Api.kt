@@ -2,6 +2,8 @@ package com.anysoft.erppro
 
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.security.crypto.EncryptedSharedPreferences
+import androidx.security.crypto.MasterKeys
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -19,12 +21,47 @@ import java.util.concurrent.TimeUnit
 
 const val DEFAULT_SERVER = "https://erp.anysoft.lk/demo/"
 
-/** Local storage: server URL, bearer token and cached user JSON in SharedPreferences. */
+/**
+ * Saved login: server URL, bearer token and cached user JSON live in
+ * EncryptedSharedPreferences (AES-256, key in Android Keystore), so the user
+ * stays signed in across app restarts until they log out manually. The
+ * Bluetooth printer choice (not sensitive) stays in plain preferences.
+ * Values saved by older versions in plain preferences are migrated once and
+ * then removed from the plain store.
+ */
 object Prefs {
     private lateinit var sp: SharedPreferences
+    private lateinit var plain: SharedPreferences
 
     fun init(context: Context) {
-        sp = context.getSharedPreferences("anysoft_erp", Context.MODE_PRIVATE)
+        plain = context.getSharedPreferences("anysoft_erp", Context.MODE_PRIVATE)
+        sp = try {
+            EncryptedSharedPreferences.create(
+                "anysoft_erp_secure",
+                MasterKeys.getOrCreate(MasterKeys.AES256_GCM_SPEC),
+                context,
+                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+            )
+        } catch (e: Exception) {
+            // Keystore unavailable on this device: keep the app usable.
+            plain
+        }
+        if (sp !== plain) {
+            // One-time migration from the pre-1.7 plain store.
+            val editor = sp.edit()
+            var migrated = false
+            listOf("server", "token", "user").forEach { key ->
+                if (!sp.contains(key)) {
+                    plain.getString(key, null)?.let {
+                        editor.putString(key, it)
+                        migrated = true
+                    }
+                }
+            }
+            if (migrated) editor.apply()
+            plain.edit().remove("server").remove("token").remove("user").apply()
+        }
     }
 
     var server: String
@@ -56,14 +93,14 @@ object Prefs {
 
     /** Saved Bluetooth thermal printer (58mm). */
     var printerAddress: String?
-        get() = sp.getString("printer_address", null)
-        set(value) = sp.edit().apply {
+        get() = plain.getString("printer_address", null)
+        set(value) = plain.edit().apply {
             if (value == null) remove("printer_address") else putString("printer_address", value)
         }.apply()
 
     var printerName: String?
-        get() = sp.getString("printer_name", null)
-        set(value) = sp.edit().apply {
+        get() = plain.getString("printer_name", null)
+        set(value) = plain.edit().apply {
             if (value == null) remove("printer_name") else putString("printer_name", value)
         }.apply()
 }
@@ -83,6 +120,9 @@ fun hasPerm(name: String): Boolean {
 }
 
 fun isAdmin(): Boolean = Prefs.user()?.b("is_admin") == true
+
+/** True when the user holds any of [names] (admin / legacy server = all). */
+fun hasAnyPerm(vararg names: String): Boolean = names.any { hasPerm(it) }
 
 fun normalizeServer(raw: String): String {
     var s = raw.trim()
@@ -187,6 +227,19 @@ object Api {
         Prefs.userJson = data.toString()
         return data
     }
+
+    /**
+     * Sliding session (API 2.4): exchange the saved token for a fresh 30-day
+     * token on app open, so an active user is never logged out by expiry.
+     * Throws ApiException(401) when the saved token is expired/invalid, and
+     * 404 on older servers without the endpoint (caller falls back to me()).
+     */
+    suspend fun refresh(): JSONObject {
+        val data = postRoute("auth/refresh", JSONObject()) as JSONObject
+        data.optString("token").takeIf { it.isNotBlank() }?.let { Prefs.token = it }
+        data.optJSONObject("user")?.let { Prefs.userJson = it.toString() }
+        return data
+    }
 }
 
 // ---- Defensive JSON helpers (numbers may arrive as strings, nulls possible) ----
@@ -231,6 +284,18 @@ fun JSONObject.strArr(key: String): List<String> {
     return (0 until a.length()).mapNotNull {
         val v = a.opt(it)
         if (v == null || v == JSONObject.NULL) null else v.toString()
+    }
+}
+
+fun JSONObject.intArr(key: String): List<Int> {
+    val a = optJSONArray(key) ?: return emptyList()
+    return (0 until a.length()).mapNotNull {
+        val v = a.opt(it)
+        when (v) {
+            is Number -> v.toInt().takeIf { n -> n > 0 }
+            is String -> v.toIntOrNull()?.takeIf { n -> n > 0 }
+            else -> null
+        }
     }
 }
 

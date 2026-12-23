@@ -78,6 +78,7 @@ fun PeopleScreen(isSupplier: Boolean) {
     var showForm by remember { mutableStateOf(false) }
     var paying by remember { mutableStateOf<JSONObject?>(null) }
     var deleting by remember { mutableStateOf<JSONObject?>(null) }
+    var detailId by remember { mutableStateOf<Int?>(null) }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val singular = if (isSupplier) "Supplier" else "Customer"
@@ -165,6 +166,15 @@ fun PeopleScreen(isSupplier: Boolean) {
         )
     }
 
+    detailId?.let { id ->
+        androidx.activity.compose.BackHandler { detailId = null }
+        PersonDetailScreen(isSupplier = isSupplier, personId = id, onBack = {
+            detailId = null
+            scope.launch { load(true) }
+        })
+        return
+    }
+
     Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Spacer(Modifier.height(12.dp))
@@ -197,7 +207,7 @@ fun PeopleScreen(isSupplier: Boolean) {
                     items(rows.size) { idx ->
                         val person = rows[idx]
                         val due = person.d("due")
-                        AppCard {
+                        AppCard(onClick = { detailId = person.i("id") }) {
                             Column {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     AvatarCircle(person.s("name"))
@@ -232,6 +242,7 @@ fun PeopleScreen(isSupplier: Boolean) {
                                 Spacer(Modifier.height(10.dp))
                                 ActionRow(
                                     listOf(
+                                        Triple("Ledger", false) { detailId = person.i("id") },
                                         Triple("Payment", false) { paying = person },
                                         Triple("Edit", false) { editing = person; showForm = true },
                                         Triple("Delete", true) { deleting = person }
@@ -347,7 +358,7 @@ fun MoreScreen(
                         MoreRow(Icons.Filled.Assessment, "Reports", "Sales, purchase, stock and profit") { onOpenTab("reports") }
                     }
                     if (hasPerm("view_purchases")) {
-                        MoreRow(Icons.Filled.ShoppingCart, "Purchases", "Purchase orders and payments") { onOpenTab("purchases") }
+                        MoreRow(Icons.Filled.ShoppingCart, "Purchases", "Add, edit, return and pay purchases") { onOpenTab("purchases") }
                     }
                 }
             }
@@ -360,7 +371,7 @@ fun MoreScreen(
                     KeyValue("Server", Prefs.server)
                     user?.s("username")?.let { KeyValue("Username", it) }
                     user?.s("role")?.let { KeyValue("Role", it) }
-                    KeyValue("App version", "1.1")
+                    KeyValue("App version", "1.7")
                 }
             }
         }
@@ -512,6 +523,8 @@ fun PersonPaymentDialog(
     var method by remember { mutableStateOf("cash") }
     var banks by remember { mutableStateOf<List<Pair<Int, String>>>(emptyList()) }
     var bankId by remember { mutableStateOf<Int?>(null) }
+    var chequeNo by remember { mutableStateOf("") }
+    var chequeDate by remember { mutableStateOf(todayIso()) }
     var note by remember { mutableStateOf("") }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -535,9 +548,19 @@ fun PersonPaymentDialog(
                 KeyValue(person.s("name") ?: "-", "Due ${rs(person.d("due"))}",
                     if (person.d("due") > 0) Red else Green, bold = true)
                 AmountField("Amount (Rs.) *", amount, { amount = it })
-                ChoiceChips(listOf("cash", "card", "bank"), method) { method = it }
-                if (method == "bank" && banks.isNotEmpty()) {
+                ChoiceChips(listOf("cash", "card", "bank", "cheque"), method) { method = it }
+                if (method in listOf("card", "bank", "cheque") && banks.isNotEmpty()) {
                     IdDropdown("Bank account", banks, bankId, { bankId = it }, allowNone = false)
+                }
+                if (method == "cheque") {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Box(Modifier.weight(1f)) {
+                            FormField("Cheque no", chequeNo, { chequeNo = it })
+                        }
+                        Box(Modifier.weight(1f)) {
+                            DateField("Cheque date", chequeDate, { chequeDate = it })
+                        }
+                    }
                 }
                 FormField("Note", note, { note = it })
                 if (error != null) MessageBanner(error, isError = true)
@@ -551,7 +574,7 @@ fun PersonPaymentDialog(
                         error = "Enter an amount greater than zero."
                         return@Button
                     }
-                    if (method == "bank" && banks.isNotEmpty() && bankId == null) {
+                    if (method in listOf("card", "bank", "cheque") && banks.isNotEmpty() && bankId == null) {
                         error = "Select the bank account."
                         return@Button
                     }
@@ -562,8 +585,12 @@ fun PersonPaymentDialog(
                             val body = JSONObject()
                                 .put("amount", amt)
                                 .put("method", method)
-                            if (method == "bank" && bankId != null) {
+                            if (method in listOf("card", "bank", "cheque") && bankId != null) {
                                 body.put("bank_account_id", bankId)
+                            }
+                            if (method == "cheque") {
+                                body.put("cheque_no", chequeNo.trim())
+                                body.put("cheque_date", chequeDate.ifBlank { todayIso() })
                             }
                             if (note.isNotBlank()) body.put("note", note.trim())
                             Api.postRoute("$endpoint/${person.i("id")}/payment", body)
