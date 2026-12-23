@@ -5,7 +5,7 @@ Not a WebView wrapper.
 
 - Package: `com.anysoft.erppro`
 - App name: **Anysoft ERP**
-- Version: 1.1 (versionCode 2), minSdk 24
+- Version: 1.2 (versionCode 3), minSdk 24
 
 ## Phase 1 (read-only)
 
@@ -85,3 +85,16 @@ artifact.
 - Jetpack Compose (BOM 2024.06.00), Material 3, Material icons
 - OkHttp 4.12 + `org.json` for networking (no Retrofit/Moshi)
 - Product images loaded with a small built-in OkHttp bitmap loader + cache
+
+## v1.2
+
+- **POS split payment** — add/remove payment rows like web POS: Cash / Card /
+  Bank Transfer / Cheque / Credit, fill-remaining, bank picker for
+  card/bank/cheque, cheque no + date, Paid/Credit/Remaining/Change totals,
+  credit blocked for walk-in customers, due confirmation
+- **Discounts** — per-item and bill discount with % / Rs. toggle, totals
+  panel (subtotal, item discounts, bill discount, grand total)
+- **SKU = Barcode** — SKU auto-filled from `products/generate-sku` for new
+  products (regenerate + scan-to-fill), barcode mirrors SKU with a Code128
+  preview, duplicate check via `products/check-sku`, SKU + Barcode shown in
+  product list and detail

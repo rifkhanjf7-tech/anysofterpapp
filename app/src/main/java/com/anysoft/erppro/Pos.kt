@@ -21,7 +21,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Person
@@ -65,6 +67,29 @@ import java.util.UUID
 
 private enum class PosStage { PRODUCTS, CART, PAYMENT, SUCCESS }
 
+/** One split-payment row. method: 1 cash, 2 card, 3 bank, 4 cheque, 6 credit. */
+data class PaymentRow(
+    val id: Long,
+    val method: Int = 1,
+    val amount: String = "",
+    val bankId: Int? = null,
+    val chequeNo: String = "",
+    val chequeDate: String = ""
+)
+
+val PAYMENT_METHODS = listOf(
+    1 to "Cash",
+    2 to "Card",
+    3 to "Bank Transfer",
+    4 to "Cheque",
+    6 to "Credit"
+)
+
+fun paymentMethodLabel(method: Int): String =
+    PAYMENT_METHODS.firstOrNull { it.first == method }?.second ?: "Method $method"
+
+fun todayIso(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+
 @Composable
 fun PosScreen() {
     var stage by remember { mutableStateOf(PosStage.PRODUCTS) }
@@ -79,17 +104,18 @@ fun PosScreen() {
     var customerName by remember { mutableStateOf("Walk-in Customer") }
     var showCustomerPicker by remember { mutableStateOf(false) }
     var orderDiscount by remember { mutableStateOf("") }
+    var billDiscountType by remember { mutableStateOf("amount") }
     var note by remember { mutableStateOf("") }
     var pickerProduct by remember { mutableStateOf<JSONObject?>(null) }
     var pickerVariants by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var addingId by remember { mutableStateOf<Int?>(null) }
     var scanning by remember { mutableStateOf(false) }
     var banks by remember { mutableStateOf<List<Pair<Int, String>>>(emptyList()) }
-    var bankId by remember { mutableStateOf<Int?>(null) }
-    var cashAmt by remember { mutableStateOf("") }
-    var cardAmt by remember { mutableStateOf("") }
-    var bankAmt by remember { mutableStateOf("") }
-    var creditAmt by remember { mutableStateOf("") }
+    val payments = remember {
+        mutableStateListOf(PaymentRow(id = 1L, method = 1, chequeDate = todayIso()))
+    }
+    var nextPaymentId by remember { mutableStateOf(2L) }
+    var confirmDue by remember { mutableStateOf(false) }
     var checkoutLoading by remember { mutableStateOf(false) }
     var checkoutError by remember { mutableStateOf<String?>(null) }
     var idempotencyKey by remember { mutableStateOf(UUID.randomUUID().toString()) }
@@ -98,12 +124,17 @@ fun PosScreen() {
     var printing by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
-    val subtotal = cart.sumOf { it.qty * it.unitPrice }
-    val itemDiscounts = cart.sumOf { it.discount }
-    val orderDisc = parseAmount(orderDiscount)
-    val total = (subtotal - itemDiscounts - orderDisc).coerceAtLeast(0.0)
-    val entered = parseAmount(cashAmt) + parseAmount(cardAmt) +
-        parseAmount(bankAmt) + parseAmount(creditAmt)
+    val subtotal = cart.sumOf { it.grossTotal }
+    val itemDiscounts = cart.sumOf { it.discountAmount }
+    val afterItemDiscounts = (subtotal - itemDiscounts).coerceAtLeast(0.0)
+    val orderDisc = discountAmountFor(afterItemDiscounts, billDiscountType, parseAmount(orderDiscount))
+    // No tax is applied in the app today; the server returns tax_amount and
+    // it is shown on the success screen when present.
+    val total = (afterItemDiscounts - orderDisc).coerceAtLeast(0.0)
+    val paidTotal = payments.filter { it.method != 6 }.sumOf { parseAmount(it.amount) }
+    val creditTotal = payments.filter { it.method == 6 }.sumOf { parseAmount(it.amount) }
+    val remaining = (total - paidTotal - creditTotal).coerceAtLeast(0.0)
+    val changeDue = (paidTotal - (total - creditTotal)).coerceAtLeast(0.0)
 
     fun showMsg(msg: String, isError: Boolean) {
         message = msg
@@ -136,7 +167,6 @@ fun PosScreen() {
     }
     LaunchedEffect(Unit) {
         banks = loadBanks()
-        if (bankId == null) bankId = banks.firstOrNull()?.first
     }
 
     fun addProduct(product: JSONObject) {
@@ -200,8 +230,11 @@ fun PosScreen() {
         customerId = null
         customerName = "Walk-in Customer"
         orderDiscount = ""
+        billDiscountType = "amount"
         note = ""
-        cashAmt = ""; cardAmt = ""; bankAmt = ""; creditAmt = ""
+        payments.clear()
+        payments.add(PaymentRow(id = nextPaymentId++, method = 1, chequeDate = todayIso()))
+        confirmDue = false
         checkoutError = null
         success = null
         lastReceipt = null
@@ -209,31 +242,39 @@ fun PosScreen() {
         stage = PosStage.PRODUCTS
     }
 
-    fun checkout() {
+    fun checkout(confirmedDue: Boolean = false) {
         checkoutError = null
         if (cart.isEmpty()) {
             checkoutError = "Cart is empty."
             return
         }
-        val cash = parseAmount(cashAmt)
-        val card = parseAmount(cardAmt)
-        val bank = parseAmount(bankAmt)
-        val credit = parseAmount(creditAmt)
-        if (entered <= 0 && total > 0) {
+        val activeRows = payments.filter { parseAmount(it.amount) > 0 }
+        if (activeRows.isEmpty() && total > 0) {
             checkoutError = "Enter a payment amount."
             return
         }
-        if (credit > 0 && customerId == null) {
-            checkoutError = "Credit payment needs a customer. Go back and select a customer."
+        if (creditTotal > 0 && customerId == null) {
+            checkoutError = "Credit is not allowed for walk-in customers. Go back and select a customer."
             return
         }
-        if (entered + 0.005 < total && customerId == null) {
-            checkoutError = "Payment is less than the total. Select a customer for the due amount, or collect the full amount."
+        val missingBank = activeRows.firstOrNull {
+            it.method in listOf(2, 3, 4) && banks.isNotEmpty() && it.bankId == null
+        }
+        if (missingBank != null) {
+            checkoutError = "Select the bank account for the ${paymentMethodLabel(missingBank.method)} payment."
             return
         }
-        if (bank > 0 && banks.isNotEmpty() && bankId == null) {
-            checkoutError = "Select the bank account for the bank payment."
-            return
+        if (remaining > 0.005) {
+            if (customerId == null) {
+                checkoutError = "Remaining ${rs(remaining)} cannot be due for a walk-in customer. " +
+                    "Collect the full amount or select a customer for credit."
+                return
+            }
+            if (!confirmedDue) {
+                // Warn before leaving a due balance (with or without a credit row).
+                confirmDue = true
+                return
+            }
         }
         val itemsJson = JSONArray()
         cart.forEach { item ->
@@ -241,26 +282,34 @@ fun PosScreen() {
                 .put("product_id", item.productId)
                 .put("qty", item.qty)
                 .put("unit_price", item.unitPrice)
-                .put("discount", item.discount)
+                .put("discount", item.discountAmount)
+                .put("discount_type", item.discountType)
+                .put("discount_value", item.discountValue)
             if (item.variantId != null) o.put("variant_id", item.variantId)
             else o.put("variant_id", JSONObject.NULL)
             itemsJson.put(o)
         }
         val paymentsJson = JSONArray()
-        fun addPayment(method: String, amount: Double) {
-            if (amount <= 0) return
-            val o = JSONObject().put("method", method).put("amount", amount)
-            if (method == "bank" && bankId != null) o.put("bank_account_id", bankId)
+        activeRows.forEach { row ->
+            val o = JSONObject()
+                .put("method", row.method)
+                .put("amount", parseAmount(row.amount))
+            if (row.method in listOf(2, 3, 4)) {
+                if (row.bankId != null) o.put("bank_account_id", row.bankId)
+                else o.put("bank_account_id", JSONObject.NULL)
+            }
+            if (row.method == 4) {
+                o.put("cheque_no", row.chequeNo.trim())
+                o.put("cheque_date", row.chequeDate.ifBlank { todayIso() })
+            }
             paymentsJson.put(o)
         }
-        addPayment("cash", cash)
-        addPayment("card", card)
-        addPayment("bank", bank)
-        addPayment("credit", credit)
         val body = JSONObject()
             .put("idempotency_key", idempotencyKey)
             .put("items", itemsJson)
             .put("discount", orderDisc)
+            .put("discount_type", billDiscountType)
+            .put("discount_value", parseAmount(orderDiscount))
             .put("payments", paymentsJson)
         if (customerId != null) body.put("customer_id", customerId)
         else body.put("customer_id", JSONObject.NULL)
@@ -275,6 +324,11 @@ fun PosScreen() {
                 val resp = objOf(Api.postRoute("pos/checkout", body), "invoice", "sale")
                 success = resp
                 val now = SimpleDateFormat("dd MMM yyyy, h:mm a", Locale.US).format(Date())
+                val grand = when {
+                    resp.has("grand_total") -> resp.d("grand_total")
+                    resp.has("total") -> resp.d("total")
+                    else -> totalSnapshot
+                }
                 lastReceipt = Receipt(
                     invoiceNo = resp.s("invoice_no") ?: "#${resp.i("invoice_id")}",
                     dateText = now,
@@ -282,16 +336,19 @@ fun PosScreen() {
                     items = cartSnapshot.map {
                         ReceiptItem(it.displayName, it.qty, it.unitPrice, it.lineTotal)
                     },
-                    subtotal = subtotal - itemDiscounts,
-                    discount = orderDisc,
-                    total = if (resp.has("total")) resp.d("total") else totalSnapshot,
-                    paid = resp.d("paid"),
+                    subtotal = if (resp.has("subtotal")) resp.d("subtotal") else subtotal,
+                    discount = if (resp.has("discount")) resp.d("discount")
+                        else itemDiscounts + orderDisc,
+                    total = grand,
+                    paid = if (resp.has("paid_amount")) resp.d("paid_amount") else resp.d("paid"),
                     due = resp.d("due"),
                     change = resp.d("change")
                 )
                 cart.clear()
-                cashAmt = ""; cardAmt = ""; bankAmt = ""; creditAmt = ""
+                payments.clear()
+                payments.add(PaymentRow(id = nextPaymentId++, method = 1, chequeDate = todayIso()))
                 orderDiscount = ""
+                billDiscountType = "amount"
                 note = ""
                 idempotencyKey = UUID.randomUUID().toString()
                 stage = PosStage.SUCCESS
@@ -313,6 +370,28 @@ fun PosScreen() {
         }
     }
 
+    if (confirmDue) {
+        AlertDialog(
+            onDismissRequest = { confirmDue = false },
+            title = { Text("Leave balance due?", fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    "Remaining ${rs(remaining)} will stay due for $customerName" +
+                        if (creditTotal > 0) " (credit ${rs(creditTotal)} already added)." else
+                        " — no credit payment row was added. Continue?"
+                )
+            },
+            confirmButton = {
+                Button(onClick = {
+                    confirmDue = false
+                    checkout(confirmedDue = true)
+                }) { Text("Yes, keep due") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDue = false }) { Text("Go back") }
+            }
+        )
+    }
     if (showCustomerPicker) {
         CustomerPickerDialog(
             onPick = { id, name ->
@@ -407,6 +486,9 @@ fun PosScreen() {
                                         if (meta.isNotBlank()) {
                                             Text(meta, color = Grey, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         }
+                                        p.s("sku")?.let {
+                                            Text("SKU: $it", color = Grey, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
                                         Spacer(Modifier.height(4.dp))
                                         Text(rs(p.d("price")), fontWeight = FontWeight.Bold, color = Blue)
                                     }
@@ -475,19 +557,20 @@ fun PosScreen() {
             }
             AppCard {
                 Column {
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Box(Modifier.weight(1f)) {
-                            AmountField("Order discount (Rs.)", orderDiscount, { orderDiscount = it })
-                        }
-                        Box(Modifier.weight(1f)) {
-                            FormField("Note", note, { note = it })
-                        }
-                    }
+                    DiscountInput(
+                        label = "Bill discount",
+                        type = billDiscountType,
+                        value = orderDiscount,
+                        onTypeChange = { billDiscountType = it },
+                        onValueChange = { orderDiscount = it }
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    FormField("Note", note, { note = it })
                     Spacer(Modifier.height(8.dp))
                     KeyValue("Subtotal", rs(subtotal))
-                    if (itemDiscounts > 0) KeyValue("Item discounts", "-${rs(itemDiscounts)}")
-                    if (orderDisc > 0) KeyValue("Order discount", "-${rs(orderDisc)}")
-                    KeyValue("Total", rs(total), Blue, bold = true)
+                    if (itemDiscounts > 0) KeyValue("Item discounts", "-${rs(itemDiscounts)}", Red)
+                    if (orderDisc > 0) KeyValue("Bill discount", "-${rs(orderDisc)}", Red)
+                    KeyValue("Grand total", rs(total), Blue, bold = true)
                 }
             }
             Spacer(Modifier.height(10.dp))
@@ -499,8 +582,15 @@ fun PosScreen() {
                 ) { Text("Add more", fontWeight = FontWeight.Bold) }
                 Button(
                     onClick = {
-                        if (cashAmt.isBlank() && cardAmt.isBlank() && bankAmt.isBlank() && creditAmt.isBlank()) {
-                            cashAmt = fmtInput(total)
+                        if (payments.all { parseAmount(it.amount) <= 0 }) {
+                            payments.clear()
+                            payments.add(
+                                PaymentRow(
+                                    id = nextPaymentId++, method = 1,
+                                    amount = fmtInput(total), chequeDate = todayIso(),
+                                    bankId = banks.firstOrNull()?.first
+                                )
+                            )
                         }
                         checkoutError = null
                         stage = PosStage.PAYMENT
@@ -522,32 +612,131 @@ fun PosScreen() {
                 Column {
                     KeyValue("Customer", customerName)
                     KeyValue("Items", qty(cart.sumOf { it.qty }))
-                    KeyValue("Total to pay", rs(total), Blue, bold = true)
+                    KeyValue("Subtotal", rs(subtotal))
+                    if (itemDiscounts > 0) KeyValue("Item discounts", "-${rs(itemDiscounts)}", Red)
+                    if (orderDisc > 0) KeyValue("Bill discount", "-${rs(orderDisc)}", Red)
+                    KeyValue("Grand total", rs(total), Blue, bold = true)
                 }
             }
             Spacer(Modifier.height(12.dp))
-            Text("Payment (split allowed)", fontWeight = FontWeight.Bold, color = Ink, fontSize = 16.sp)
-            Spacer(Modifier.height(8.dp))
-            AmountField("Cash received (Rs.)", cashAmt, { cashAmt = it })
-            Spacer(Modifier.height(10.dp))
-            AmountField("Card (Rs.)", cardAmt, { cardAmt = it })
-            Spacer(Modifier.height(10.dp))
-            AmountField("Bank transfer (Rs.)", bankAmt, { bankAmt = it })
-            if (parseAmount(bankAmt) > 0 && banks.isNotEmpty()) {
-                Spacer(Modifier.height(10.dp))
-                IdDropdown("Bank account", banks, bankId, { bankId = it }, allowNone = false)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Payment (split allowed)",
+                    fontWeight = FontWeight.Bold, color = Ink, fontSize = 16.sp,
+                    modifier = Modifier.weight(1f)
+                )
+                OutlinedButton(
+                    onClick = {
+                        payments.add(
+                            PaymentRow(
+                                id = nextPaymentId++, method = 1,
+                                amount = if (remaining > 0.005) fmtInput(remaining) else "",
+                                bankId = banks.firstOrNull()?.first,
+                                chequeDate = todayIso()
+                            )
+                        )
+                    },
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Add payment", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                }
             }
-            Spacer(Modifier.height(10.dp))
-            AmountField("Credit / due (Rs.)", creditAmt, { creditAmt = it })
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(8.dp))
+            payments.forEachIndexed { idx, row ->
+                AppCard {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Box(Modifier.weight(1.2f)) {
+                                IdDropdown(
+                                    "Method", PAYMENT_METHODS, row.method,
+                                    onSelect = { picked ->
+                                        val method = picked ?: 1
+                                        if (method == 6 && customerId == null) {
+                                            checkoutError = "Credit is not allowed for walk-in customers. " +
+                                                "Go back and select a customer first."
+                                        } else {
+                                            checkoutError = null
+                                            payments[idx] = row.copy(
+                                                method = method,
+                                                bankId = row.bankId ?: banks.firstOrNull()?.first,
+                                                chequeDate = row.chequeDate.ifBlank { todayIso() }
+                                            )
+                                        }
+                                    },
+                                    allowNone = false
+                                )
+                            }
+                            Box(Modifier.weight(1f)) {
+                                AmountField("Amount (Rs.)", row.amount, {
+                                    payments[idx] = row.copy(amount = it)
+                                })
+                            }
+                            if (payments.size > 1) {
+                                IconButton(onClick = { payments.removeAt(idx) }) {
+                                    Icon(Icons.Filled.Close, contentDescription = "Remove payment", tint = Red)
+                                }
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                val others = payments.filterIndexed { i, _ -> i != idx }
+                                    .sumOf { parseAmount(it.amount) }
+                                payments[idx] = row.copy(
+                                    amount = fmtInput((total - others).coerceAtLeast(0.0))
+                                )
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp)
+                        ) { Text("Fill remaining", fontWeight = FontWeight.Bold, fontSize = 13.sp) }
+                        if (row.method in listOf(2, 3, 4)) {
+                            if (banks.isNotEmpty()) {
+                                IdDropdown(
+                                    "Bank account", banks, row.bankId,
+                                    onSelect = { payments[idx] = row.copy(bankId = it) },
+                                    allowNone = false
+                                )
+                            } else {
+                                Text(
+                                    "No bank accounts loaded from server.",
+                                    color = Amber, fontSize = 12.sp
+                                )
+                            }
+                        }
+                        if (row.method == 4) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Box(Modifier.weight(1f)) {
+                                    FormField("Cheque no", row.chequeNo, {
+                                        payments[idx] = row.copy(chequeNo = it)
+                                    })
+                                }
+                                Box(Modifier.weight(1f)) {
+                                    FormField("Cheque date (YYYY-MM-DD)", row.chequeDate, {
+                                        payments[idx] = row.copy(chequeDate = it)
+                                    })
+                                }
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+            }
             AppCard {
                 Column {
-                    KeyValue("Entered", rs(entered), bold = true)
-                    if (entered > total + 0.005) {
-                        KeyValue("Change to give", rs(entered - total), Green, bold = true)
+                    KeyValue("Grand total", rs(total), Blue, bold = true)
+                    KeyValue("Paid", rs(paidTotal), Green, bold = true)
+                    KeyValue("Credit", rs(creditTotal), Amber, bold = true)
+                    if (remaining > 0.005) {
+                        KeyValue("Remaining", rs(remaining), Red, bold = true)
+                    } else {
+                        KeyValue("Remaining", rs(0.0), Green, bold = true)
                     }
-                    if (entered + 0.005 < total) {
-                        KeyValue("Due after sale", rs(total - entered), Red, bold = true)
+                    if (changeDue > 0.005) {
+                        KeyValue("Change to give", rs(changeDue), Green, bold = true)
                     }
                 }
             }
@@ -590,8 +779,42 @@ fun PosScreen() {
             Spacer(Modifier.height(18.dp))
             AppCard {
                 Column {
-                    KeyValue("Total", rs(resp?.d("total") ?: 0.0), Ink, bold = true)
-                    KeyValue("Paid", rs(resp?.d("paid") ?: 0.0), Green)
+                    if (resp != null && resp.has("subtotal")) {
+                        KeyValue("Subtotal", rs(resp.d("subtotal")))
+                    }
+                    if (resp != null && resp.d("item_discount") > 0) {
+                        KeyValue("Item discounts", "-${rs(resp.d("item_discount"))}", Red)
+                    }
+                    if (resp != null && resp.d("bill_discount") > 0) {
+                        KeyValue("Bill discount", "-${rs(resp.d("bill_discount"))}", Red)
+                    }
+                    if (resp != null && resp.d("tax_amount") > 0) {
+                        KeyValue("Tax", rs(resp.d("tax_amount")))
+                    }
+                    KeyValue(
+                        "Grand total",
+                        rs(
+                            when {
+                                resp != null && resp.has("grand_total") -> resp.d("grand_total")
+                                else -> resp?.d("total") ?: 0.0
+                            }
+                        ),
+                        Ink, bold = true
+                    )
+                    KeyValue(
+                        "Paid",
+                        rs(
+                            if (resp != null && resp.has("paid_amount")) resp.d("paid_amount")
+                            else resp?.d("paid") ?: 0.0
+                        ),
+                        Green
+                    )
+                    resp?.arr("payments")?.forEach { pay ->
+                        KeyValue(
+                            paymentMethodLabel(pay.i("method")),
+                            rs(pay.d("amount")), Grey
+                        )
+                    }
                     if ((resp?.d("due") ?: 0.0) > 0) {
                         KeyValue("Due", rs(resp?.d("due") ?: 0.0), Red, bold = true)
                     }
@@ -641,7 +864,10 @@ fun CartLine(item: CartItem, onUpdate: (CartItem) -> Unit, onRemove: () -> Unit)
     var showEdit by remember { mutableStateOf(false) }
     if (showEdit) {
         var price by remember { mutableStateOf(fmtInput(item.unitPrice)) }
-        var discount by remember { mutableStateOf(fmtInput(item.discount)) }
+        var discType by remember { mutableStateOf(item.discountType) }
+        var discValue by remember { mutableStateOf(fmtInput(item.discountValue)) }
+        val previewGross = item.qty * parseAmount(price)
+        val previewDisc = discountAmountFor(previewGross, discType, parseAmount(discValue))
         AlertDialog(
             onDismissRequest = { showEdit = false },
             title = { Text(item.displayName, fontWeight = FontWeight.Bold) },
@@ -649,7 +875,20 @@ fun CartLine(item: CartItem, onUpdate: (CartItem) -> Unit, onRemove: () -> Unit)
                 Column {
                     AmountField("Unit price (Rs.)", price, { price = it })
                     Spacer(Modifier.height(10.dp))
-                    AmountField("Item discount (Rs.)", discount, { discount = it })
+                    DiscountInput(
+                        label = "Item discount",
+                        type = discType,
+                        value = discValue,
+                        onTypeChange = { discType = it },
+                        onValueChange = { discValue = it }
+                    )
+                    if (previewDisc > 0) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            "Discount ${rs(previewDisc)}  •  Line total ${rs(previewGross - previewDisc)}",
+                            color = Grey, fontSize = 13.sp
+                        )
+                    }
                 }
             },
             confirmButton = {
@@ -657,7 +896,8 @@ fun CartLine(item: CartItem, onUpdate: (CartItem) -> Unit, onRemove: () -> Unit)
                     onUpdate(
                         item.copy(
                             unitPrice = parseAmount(price),
-                            discount = parseAmount(discount)
+                            discountType = discType,
+                            discountValue = parseAmount(discValue)
                         )
                     )
                     showEdit = false
@@ -677,8 +917,12 @@ fun CartLine(item: CartItem, onUpdate: (CartItem) -> Unit, onRemove: () -> Unit)
                         maxLines = 2, overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        "${rs(item.unitPrice)} each" +
-                            (if (item.discount > 0) "  •  discount ${rs(item.discount)}" else ""),
+                        "${rs(item.unitPrice)} each" + when {
+                            item.discountAmount <= 0 -> ""
+                            item.discountType == "percent" ->
+                                "  •  ${qty(item.discountValue)}% off (-${rs(item.discountAmount)})"
+                            else -> "  •  discount ${rs(item.discountAmount)}"
+                        },
                         color = Grey, fontSize = 12.sp
                     )
                 }
@@ -697,6 +941,35 @@ fun CartLine(item: CartItem, onUpdate: (CartItem) -> Unit, onRemove: () -> Unit)
                     Icon(Icons.Filled.Delete, contentDescription = "Remove", tint = Red)
                 }
             }
+        }
+    }
+}
+
+/** Discount value with a % / Rs. toggle. type is "percent" or "amount". */
+@Composable
+fun DiscountInput(
+    label: String,
+    type: String,
+    value: String,
+    onTypeChange: (String) -> Unit,
+    onValueChange: (String) -> Unit
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Box(Modifier.weight(1.4f)) {
+            AmountField(
+                if (type == "percent") "$label (%)" else "$label (Rs.)",
+                value, onValueChange
+            )
+        }
+        Box(Modifier.weight(1f)) {
+            ChoiceChips(
+                options = listOf("%", "Rs."),
+                selected = if (type == "percent") "%" else "Rs.",
+                onSelect = { onTypeChange(if (it == "%") "percent" else "amount") }
+            )
         }
     }
 }

@@ -45,13 +45,26 @@ data class CartItem(
     val sku: String?,
     val qty: Double = 1.0,
     val unitPrice: Double = 0.0,
-    val discount: Double = 0.0
+    /** "percent" or "amount" (Rs.) — matches the API discount_type. */
+    val discountType: String = "amount",
+    val discountValue: Double = 0.0
 ) {
     val key: String get() = "$productId/${variantId ?: 0}"
-    val lineTotal: Double get() = (qty * unitPrice - discount).coerceAtLeast(0.0)
+    val grossTotal: Double get() = qty * unitPrice
+    val discountAmount: Double get() = discountAmountFor(grossTotal, discountType, discountValue)
+    /** Computed Rs. discount (kept for quotation payloads). */
+    val discount: Double get() = discountAmount
+    val lineTotal: Double get() = (grossTotal - discountAmount).coerceAtLeast(0.0)
     val displayName: String
         get() = if (variantName.isNullOrBlank() || variantName.equals("Default", true)) productName
         else "$productName - $variantName"
+}
+
+/** Rs. amount of a percent/amount discount on [base], capped at [base]. */
+fun discountAmountFor(base: Double, type: String, value: Double): Double {
+    if (base <= 0 || value <= 0) return 0.0
+    val amt = if (type == "percent") base * value.coerceAtMost(100.0) / 100.0 else value
+    return amt.coerceIn(0.0, base)
 }
 
 /** Add to cart, merging with an existing line for the same variant. */

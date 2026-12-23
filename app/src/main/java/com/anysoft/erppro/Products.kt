@@ -165,6 +165,7 @@ fun ProductsScreen(onOpenProduct: (Int) -> Unit, onAddProduct: () -> Unit = {}) 
                                     if (meta.isNotBlank()) {
                                         Text(meta, color = Grey, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
+                                    SkuBarcodeLines(p.s("sku"), p.s("barcode"))
                                     Spacer(Modifier.height(4.dp))
                                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                         if (p.b("is_digital")) Badge("Digital", BlueLight, Blue)
@@ -335,6 +336,13 @@ fun ProductDetailScreen(
                                     if (p.b("is_digital")) Badge("Digital", BlueLight, Blue)
                                     if (p.b("show_on_web")) Badge("Shown on web", GreenLight, Green)
                                 }
+                                Spacer(Modifier.height(10.dp))
+                                SkuBarcodeRows(p.s("sku"), p.s("barcode"))
+                                val barcodeValue = p.s("barcode") ?: p.s("sku")
+                                if (!barcodeValue.isNullOrBlank()) {
+                                    Spacer(Modifier.height(8.dp))
+                                    BarcodePreview(barcodeValue)
+                                }
                                 p.s("description")?.let { desc ->
                                     Spacer(Modifier.height(12.dp))
                                     Text(desc, color = Grey, fontSize = 14.sp)
@@ -370,7 +378,7 @@ fun ProductDetailScreen(
                                         }
                                         Column(Modifier.weight(1f)) {
                                             Text(v.s("variant_name") ?: "-", fontWeight = FontWeight.SemiBold, color = Ink)
-                                            v.s("sku")?.let { Text("SKU: $it", color = Grey, fontSize = 12.sp) }
+                                            SkuBarcodeLines(v.s("sku"), v.s("barcode"))
                                         }
                                         StockBadge(v.d("stock"))
                                     }

@@ -388,7 +388,7 @@ fun QuotationFormScreen(quotationId: Int?, onSaved: () -> Unit) {
                             sku = li.s("sku"),
                             qty = li.d("quantity").takeIf { it > 0 } ?: li.d("qty").takeIf { it > 0 } ?: 1.0,
                             unitPrice = li.d("unit_price"),
-                            discount = li.d("discount")
+                            discountValue = li.d("discount")
                         )
                     )
                 }

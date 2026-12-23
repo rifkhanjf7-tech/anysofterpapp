@@ -18,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -39,6 +40,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
@@ -79,7 +81,9 @@ fun ProductFormScreen(productId: Int?, onSaved: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     var name by remember { mutableStateOf("") }
     var sku by remember { mutableStateOf("") }
-    var barcode by remember { mutableStateOf("") }
+    var originalSku by remember { mutableStateOf("") }
+    var skuWarning by remember { mutableStateOf<String?>(null) }
+    var generatingSku by remember { mutableStateOf(false) }
     var description by remember { mutableStateOf("") }
     var categoryId by remember { mutableStateOf<Int?>(null) }
     var brandId by remember { mutableStateOf<Int?>(null) }
@@ -93,20 +97,91 @@ fun ProductFormScreen(productId: Int?, onSaved: () -> Unit) {
     val scope = rememberCoroutineScope()
 
     val scanBarcode = rememberBarcodeScanner(
-        onResult = { barcode = it },
+        onResult = { sku = it },
         onError = { error = it }
     )
+
+    suspend fun fetchGeneratedSku(): String? = try {
+        objOf(Api.getRoute("products/generate-sku")).s("sku")
+    } catch (e: Exception) {
+        null
+    }
+
+    /** Duplicate-SKU warning from the server, or null if free / check failed. */
+    suspend fun skuDuplicateWarning(value: String): String? {
+        if (value.isBlank()) return null
+        return try {
+            val q = StringBuilder("products/check-sku&sku=").append(enc(value))
+            if (productId != null) q.append("&exclude_product_id=").append(productId)
+            val r = objOf(Api.getRoute(q.toString()))
+            if (r.b("exists")) {
+                "SKU \"$value\" is already used by ${r.s("product_name") ?: "another product"}. " +
+                    "Change the SKU before saving."
+            } else null
+        } catch (e: Exception) {
+            null // server still rejects duplicates with 422 on save
+        }
+    }
+
+    fun regenerateSku() {
+        scope.launch {
+            generatingSku = true
+            val generated = fetchGeneratedSku()
+            if (generated != null) {
+                // Keep the first variant in step if it mirrored the old SKU.
+                if (variants.isNotEmpty() &&
+                    (variants[0].sku.isBlank() || variants[0].sku == sku)
+                ) {
+                    variants[0] = variants[0].copy(sku = generated, barcode = generated)
+                }
+                sku = generated
+                skuWarning = null
+            } else {
+                error = "Could not generate a SKU from the server. " +
+                    "Type one manually, scan a barcode, or leave it blank to auto-generate on save."
+            }
+            generatingSku = false
+        }
+    }
+
+    fun regenerateVariantSku(idx: Int) {
+        scope.launch {
+            val generated = fetchGeneratedSku() ?: return@launch
+            if (idx >= variants.size) return@launch
+            val taken = (listOf(sku) + variants.mapIndexedNotNull { i, v ->
+                if (i == idx) null else v.sku
+            }).map { it.trim() }
+            // Leave blank for server auto-generation if the endpoint hands
+            // back a value already used in this form (no reservation).
+            if (generated !in taken) {
+                variants[idx] = variants[idx].copy(sku = generated, barcode = generated)
+            }
+        }
+    }
 
     LaunchedEffect(Unit) {
         categories = loadLookup("categories", "name")
         brands = loadLookup("brands", "name", "brand_name")
         units = loadLookup("units", "name", "unit_name", "short_name")
+        if (productId == null) {
+            // Auto-fill a fresh SKU (barcode mirrors it); blank is also fine,
+            // the server auto-generates on save.
+            generatingSku = true
+            val generated = fetchGeneratedSku()
+            if (generated != null && sku.isBlank()) {
+                sku = generated
+                if (variants.isNotEmpty() && variants[0].sku.isBlank()) {
+                    variants[0] = variants[0].copy(sku = generated, barcode = generated)
+                }
+            }
+            generatingSku = false
+        }
         if (productId != null) {
             try {
                 val p = objOf(Api.get("products/$productId"), "product")
                 name = p.s("name") ?: p.s("product_name") ?: ""
-                sku = p.s("sku") ?: ""
-                barcode = p.s("barcode") ?: ""
+                sku = p.s("sku") ?: p.s("barcode") ?: ""
+                originalSku = sku
                 description = p.s("description") ?: ""
                 categoryId = p.i("category_id").takeIf { it > 0 }
                     ?: categories.firstOrNull { it.second == p.s("category_name") }?.first
@@ -141,46 +216,70 @@ fun ProductFormScreen(productId: Int?, onSaved: () -> Unit) {
         }
     }
 
+    LaunchedEffect(sku) {
+        if (sku.isBlank() || sku.trim() == originalSku.trim()) {
+            skuWarning = null
+            return@LaunchedEffect
+        }
+        delay(600)
+        skuWarning = skuDuplicateWarning(sku.trim())
+    }
+
     fun save() {
         if (name.isBlank()) {
             error = "Product name is required."
             return
         }
-        val variantsJson = JSONArray()
-        variants.forEach { v ->
-            val o = JSONObject()
-                .put("variant_name", v.name.trim().ifBlank { "Default" })
-                .put("name", v.name.trim().ifBlank { "Default" })
-                .put("sku", v.sku.trim())
-                .put("barcode", v.barcode.trim())
-                .put("price", parseAmount(v.price))
-                .put("selling_price", parseAmount(v.price))
-                .put("cost_price", parseAmount(v.cost))
-                .put("stock", parseAmount(v.stock))
-                .put("quantity", parseAmount(v.stock))
-            if (v.id != null) o.put("id", v.id)
-            variantsJson.put(o)
-        }
-        val body = JSONObject()
-            .put("name", name.trim())
-            .put("product_name", name.trim())
-            .put("sku", sku.trim())
-            .put("barcode", barcode.trim())
-            .put("description", description.trim())
-            .put("show_on_web", showOnWeb)
-            .put("is_digital", isDigital)
-            .put("variants", variantsJson)
-        if (categoryId != null) body.put("category_id", categoryId) else body.put("category_id", JSONObject.NULL)
-        if (brandId != null) body.put("brand_id", brandId) else body.put("brand_id", JSONObject.NULL)
-        if (unitId != null) body.put("unit_id", unitId) else body.put("unit_id", JSONObject.NULL)
-
         saving = true
         error = null
         scope.launch {
             try {
+                // Pre-save duplicate check (server also enforces with 422).
+                val warning = skuDuplicateWarning(sku.trim())
+                if (warning != null) {
+                    skuWarning = warning
+                    error = warning
+                    return@launch
+                }
+                val variantsJson = JSONArray()
+                variants.forEach { v ->
+                    val o = JSONObject()
+                        .put("variant_name", v.name.trim().ifBlank { "Default" })
+                        .put("name", v.name.trim().ifBlank { "Default" })
+                        // Empty variant SKU = server auto-generates it.
+                        .put("sku", v.sku.trim())
+                        .put("barcode", v.sku.trim())
+                        .put("price", parseAmount(v.price))
+                        .put("selling_price", parseAmount(v.price))
+                        .put("cost_price", parseAmount(v.cost))
+                        .put("stock", parseAmount(v.stock))
+                        .put("quantity", parseAmount(v.stock))
+                    if (v.id != null) o.put("id", v.id)
+                    variantsJson.put(o)
+                }
+                val body = JSONObject()
+                    .put("name", name.trim())
+                    .put("product_name", name.trim())
+                    // Empty SKU = server auto-generates; barcode mirrors SKU.
+                    .put("sku", sku.trim())
+                    .put("barcode", sku.trim())
+                    .put("description", description.trim())
+                    .put("show_on_web", showOnWeb)
+                    .put("is_digital", isDigital)
+                    .put("variants", variantsJson)
+                if (categoryId != null) body.put("category_id", categoryId) else body.put("category_id", JSONObject.NULL)
+                if (brandId != null) body.put("brand_id", brandId) else body.put("brand_id", JSONObject.NULL)
+                if (unitId != null) body.put("unit_id", unitId) else body.put("unit_id", JSONObject.NULL)
+
                 if (productId == null) Api.postRoute("products", body)
                 else Api.putRoute("products/$productId", body)
                 onSaved()
+            } catch (e: ApiException) {
+                error = if (e.code == 422) {
+                    "Duplicate SKU/barcode: ${e.message} Change the SKU and save again."
+                } else {
+                    e.message ?: "Could not save product."
+                }
             } catch (e: Exception) {
                 error = e.message ?: "Could not save product."
             } finally {
@@ -206,23 +305,45 @@ fun ProductFormScreen(productId: Int?, onSaved: () -> Unit) {
             AppCard {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     FormField("Product name *", name, { name = it })
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Box(Modifier.weight(1f)) { FormField("SKU", sku, { sku = it }) }
-                        Box(Modifier.weight(1f)) {
-                            FormField(
-                                "Barcode", barcode, { barcode = it },
-                                trailing = {
-                                    IconButton(onClick = { scanBarcode() }) {
-                                        Icon(
-                                            Icons.Filled.QrCodeScanner,
-                                            contentDescription = "Scan barcode",
-                                            tint = Blue
-                                        )
-                                    }
+                    FormField(
+                        "SKU", sku, { sku = it },
+                        placeholder = if (generatingSku) "Generating..." else "Auto-generated if left blank",
+                        trailing = {
+                            Row {
+                                IconButton(onClick = { scanBarcode() }) {
+                                    Icon(
+                                        Icons.Filled.QrCodeScanner,
+                                        contentDescription = "Scan barcode into SKU",
+                                        tint = Blue
+                                    )
                                 }
-                            )
+                                IconButton(
+                                    onClick = { regenerateSku() },
+                                    enabled = !generatingSku
+                                ) {
+                                    Icon(
+                                        Icons.Filled.Refresh,
+                                        contentDescription = "Generate new SKU",
+                                        tint = Blue
+                                    )
+                                }
+                            }
                         }
+                    )
+                    if (skuWarning != null) {
+                        Text(skuWarning!!, color = Red, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    } else if (sku.isBlank()) {
+                        Text(
+                            "Leave SKU blank to auto-generate it on save.",
+                            color = Grey, fontSize = 12.sp
+                        )
                     }
+                    FormField(
+                        "Barcode (same as SKU)", sku, {},
+                        enabled = false,
+                        placeholder = "Mirrors the SKU"
+                    )
+                    BarcodePreview(sku)
                     IdDropdown("Category", categories, categoryId, { categoryId = it })
                     IdDropdown("Brand", brands, brandId, { brandId = it })
                     IdDropdown("Unit", units, unitId, { unitId = it })
@@ -265,14 +386,24 @@ fun ProductFormScreen(productId: Int?, onSaved: () -> Unit) {
                         }
                     }
                     FormField("Variant name", v.name, { variants[idx] = v.copy(name = it) })
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Box(Modifier.weight(1f)) {
-                            FormField("SKU", v.sku, { variants[idx] = v.copy(sku = it) })
+                    FormField(
+                        "SKU", v.sku,
+                        { variants[idx] = v.copy(sku = it, barcode = it) },
+                        placeholder = "Auto-generated if left blank",
+                        trailing = {
+                            IconButton(onClick = { regenerateVariantSku(idx) }) {
+                                Icon(
+                                    Icons.Filled.Refresh,
+                                    contentDescription = "Generate variant SKU",
+                                    tint = Blue
+                                )
+                            }
                         }
-                        Box(Modifier.weight(1f)) {
-                            FormField("Barcode", v.barcode, { variants[idx] = v.copy(barcode = it) })
-                        }
-                    }
+                    )
+                    Text(
+                        "Barcode: " + v.sku.ifBlank { "auto-generated on save (same as SKU)" },
+                        color = Grey, fontSize = 12.sp
+                    )
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Box(Modifier.weight(1f)) {
                             AmountField("Price (Rs.)", v.price, { variants[idx] = v.copy(price = it) })
@@ -289,7 +420,10 @@ fun ProductFormScreen(productId: Int?, onSaved: () -> Unit) {
         }
         item {
             OutlinedButton(
-                onClick = { variants.add(VariantDraft()) },
+                onClick = {
+                    variants.add(VariantDraft())
+                    regenerateVariantSku(variants.size - 1)
+                },
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
