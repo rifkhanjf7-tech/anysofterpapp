@@ -340,10 +340,14 @@ fun PurchasePaymentRows(
         OutlinedButton(
             onClick = {
                 val paidSoFar = payments.sumOf { parseAmount(it.amount) }
+                val remainingNow = (total - paidSoFar).coerceAtLeast(0.0)
+                val used = payments.map { it.method }.toSet()
+                val nextMethod = methods.map { it.first }
+                    .firstOrNull { it != 6 && it !in used } ?: 1
                 payments.add(
                     PaymentRow(
-                        id = nextId(), method = 1,
-                        amount = fmtInput((total - paidSoFar).coerceAtLeast(0.0)),
+                        id = nextId(), method = nextMethod,
+                        amount = if (remainingNow > 0.005) fmtInput(remainingNow) else "0",
                         bankId = banks.firstOrNull()?.first,
                         chequeDate = todayIso()
                     )

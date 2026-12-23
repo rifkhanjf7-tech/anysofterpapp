@@ -4,6 +4,7 @@ package com.anysoft.erppro
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
@@ -802,7 +804,7 @@ fun PosScreen() {
             }
         }
 
-        PosStage.CART -> Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+        PosStage.CART -> Column(Modifier.fillMaxSize().padding(horizontal = 16.dp).verticalScroll(rememberScrollState())) {
             Spacer(Modifier.height(12.dp))
             AppCard(onClick = { showCustomerPicker = true }) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -862,29 +864,23 @@ fun PosScreen() {
                 MessageBanner(message, messageIsError)
                 Spacer(Modifier.height(8.dp))
             }
-            Box(Modifier.weight(1f)) {
-                if (cart.isEmpty()) {
-                    EmptyBox("Cart is empty. Go back and tap products to add.")
-                } else {
-                    LazyColumn(
-                        Modifier.fillMaxSize(),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        items(cart.size) { idx ->
-                            val item = cart[idx]
-                            CartLine(
-                                item = item,
-                                onUpdate = { cart[idx] = it },
-                                onRemove = { cart.removeAt(idx) },
-                                onPickSerials = if (item.variantId != null) {
-                                    { serialPickerIndex = idx }
-                                } else null
-                            )
-                        }
-                        item { Spacer(Modifier.height(4.dp)) }
+            if (cart.isEmpty()) {
+                EmptyBox("Cart is empty. Go back and tap products to add.")
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    cart.forEachIndexed { idx, item ->
+                        CartLine(
+                            item = item,
+                            onUpdate = { cart[idx] = it },
+                            onRemove = { cart.removeAt(idx) },
+                            onPickSerials = if (item.variantId != null) {
+                                { serialPickerIndex = idx }
+                            } else null
+                        )
                     }
                 }
             }
+            Spacer(Modifier.height(10.dp))
             AppCard {
                 Column {
                     DiscountInput(
@@ -949,7 +945,7 @@ fun PosScreen() {
                     colors = ButtonDefaults.buttonColors(containerColor = Green)
                 ) { Text("Payment  •  ${rs(total)}", fontWeight = FontWeight.Bold, fontSize = 15.sp) }
             }
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(96.dp))
         }
 
         PosStage.PAYMENT -> Column(
@@ -979,10 +975,12 @@ fun PosScreen() {
                 )
                 OutlinedButton(
                     onClick = {
+                        val used = payments.map { it.method }.toSet()
+                        val nextMethod = listOf(2, 1, 3, 4).firstOrNull { it !in used } ?: 1
                         payments.add(
                             PaymentRow(
-                                id = nextPaymentId++, method = 1,
-                                amount = if (remaining > 0.005) fmtInput(remaining) else "",
+                                id = nextPaymentId++, method = nextMethod,
+                                amount = if (remaining > 0.005) fmtInput(remaining) else "0",
                                 bankId = banks.firstOrNull()?.first,
                                 chequeDate = todayIso()
                             )
@@ -1109,7 +1107,7 @@ fun PosScreen() {
                 modifier = Modifier.fillMaxWidth().height(48.dp),
                 shape = RoundedCornerShape(14.dp)
             ) { Text("Back to cart", fontWeight = FontWeight.Bold) }
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(96.dp))
         }
 
         PosStage.SUCCESS -> Column(
@@ -1363,18 +1361,38 @@ fun DiscountInput(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Box(Modifier.weight(1.4f)) {
+        Box(Modifier.weight(1.25f)) {
             AmountField(
                 if (type == "percent") "$label (%)" else "$label (Rs.)",
                 value, onValueChange
             )
         }
-        Box(Modifier.weight(1f)) {
-            ChoiceChips(
-                options = listOf("%", "Rs."),
-                selected = if (type == "percent") "%" else "Rs.",
-                onSelect = { onTypeChange(if (it == "%") "percent" else "amount") }
-            )
+        Row(
+            Modifier.weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            listOf("%" to "percent", "Rs" to "amount").forEach { (text, kind) ->
+                val isSel = type == kind
+                Box(
+                    Modifier.weight(1f).height(52.dp)
+                        .background(if (isSel) Blue else Color.White, RoundedCornerShape(12.dp))
+                        .clickable { onTypeChange(kind) }
+                        .padding(horizontal = 6.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (isSel) {
+                            Icon(Icons.Filled.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(3.dp))
+                        }
+                        Text(
+                            text, color = if (isSel) Color.White else Ink,
+                            fontWeight = FontWeight.Bold, fontSize = 14.sp,
+                            maxLines = 1, softWrap = false
+                        )
+                    }
+                }
+            }
         }
     }
 }
