@@ -256,7 +256,8 @@ fun LoginScreen(onLoggedIn: () -> Unit, onChangeServer: () -> Unit) {
         Text(
             "Server: ${Prefs.server}",
             color = Grey, fontSize = 12.sp,
-            modifier = Modifier.align(Alignment.CenterHorizontally)
+            modifier = Modifier.fillMaxWidth(),
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center
         )
         TextButton(onClick = onChangeServer, modifier = Modifier.fillMaxWidth()) {
             Text("Change server", color = Blue)
