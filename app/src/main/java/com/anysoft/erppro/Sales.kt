@@ -175,6 +175,7 @@ fun OrderDetailScreen(isPurchase: Boolean, orderId: Int, onDeleted: () -> Unit =
     var showReturn by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var printing by remember { mutableStateOf(false) }
+    var showPreview by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val printAction = rememberPrintAction(
         onStatus = { msg, isErr -> message = msg; messageIsError = isErr },
@@ -280,6 +281,16 @@ fun OrderDetailScreen(isPurchase: Boolean, orderId: Int, onDeleted: () -> Unit =
         )
     }
 
+    if (showPreview && data != null && !isPurchase) {
+        val receipt = receiptFromSale(data!!)
+        ReceiptPreviewDialog(
+            receipt = receipt,
+            printing = printing,
+            onPrint = { if (!printing) printAction(receipt) },
+            onDismiss = { showPreview = false }
+        )
+    }
+
     Refreshable(onRefresh = { load() }) {
         when {
             loading && data == null -> LoadingBox()
@@ -298,6 +309,7 @@ fun OrderDetailScreen(isPurchase: Boolean, orderId: Int, onDeleted: () -> Unit =
                         item {
                             ActionRow(
                                 listOf(
+                                    Triple("Preview", false) { showPreview = true },
                                     Triple(if (printing) "Printing..." else "Print", false) {
                                         if (!printing) printAction(receiptFromSale(o))
                                     },
@@ -307,6 +319,10 @@ fun OrderDetailScreen(isPurchase: Boolean, orderId: Int, onDeleted: () -> Unit =
                                 )
                             )
                         }
+                    }
+                    if (!isPurchase) {
+                        item { SectionTitle("Invoice preview") }
+                        item { ReceiptPreviewCard(receiptFromSale(o)) }
                     }
                     item {
                         AppCard {
@@ -322,8 +338,15 @@ fun OrderDetailScreen(isPurchase: Boolean, orderId: Int, onDeleted: () -> Unit =
                                     StatusBadge(o.s("status"))
                                 }
                                 Spacer(Modifier.height(10.dp))
-                                KeyValue(if (isPurchase) "Supplier" else "Customer", o.s(partyKey) ?: "-")
-                                o.s("phone")?.let { KeyValue("Phone", it) }
+                                KeyValue(
+                                    if (isPurchase) "Supplier" else "Customer",
+                                    o.optJSONObject("customer")?.s("name") ?: o.s(partyKey) ?: "-"
+                                )
+                                (o.optJSONObject("customer")?.s("phone") ?: o.s("customer_phone")
+                                    ?: o.s("phone"))?.let { KeyValue("Phone", it) }
+                                (o.s("salesman") ?: o.s("salesman_name"))?.let {
+                                    KeyValue("Salesman", it)
+                                }
                                 o.s("order_source")?.let { KeyValue("Source", it) }
                                 o.s("delivery_status")?.let { KeyValue("Delivery", it) }
                             }
@@ -347,6 +370,12 @@ fun OrderDetailScreen(isPurchase: Boolean, orderId: Int, onDeleted: () -> Unit =
                                             "${qty(li.d("quantity"))} x ${rs(li.d("unit_price"))}",
                                             color = Grey, fontSize = 13.sp
                                         )
+                                        li.s("serial")?.let {
+                                            Text("S/N: $it", color = Grey, fontSize = 12.sp)
+                                        }
+                                        li.s("warranty")?.let {
+                                            Text("Warranty: $it", color = Grey, fontSize = 12.sp)
+                                        }
                                     }
                                     Text(rs(li.d("total_price")), fontWeight = FontWeight.Bold, color = Ink)
                                 }
@@ -358,12 +387,27 @@ fun OrderDetailScreen(isPurchase: Boolean, orderId: Int, onDeleted: () -> Unit =
                             Column {
                                 Text("Summary", fontWeight = FontWeight.Bold, color = Ink, fontSize = 15.sp)
                                 Spacer(Modifier.height(6.dp))
+                                if (o.has("subtotal")) KeyValue("Subtotal", rs(o.d("subtotal")))
+                                val disc = o.d("discount").takeIf { it > 0 }
+                                    ?: o.d("total_discount")
+                                if (disc > 0) KeyValue("Discount", "-${rs(disc)}", Red)
+                                if (o.d("tax_amount") > 0) {
+                                    KeyValue("Tax", "+${rs(o.d("tax_amount"))}")
+                                }
                                 KeyValue("Grand total", rs(o.d("grand_total")), Ink, bold = true)
                                 KeyValue("Paid", rs(o.d("paid_amount")), Green)
+                                val dueAmt = if (o.has("balance_due")) o.d("balance_due")
+                                    else o.d("due")
                                 KeyValue(
-                                    "Due", rs(o.d("due")),
-                                    if (o.d("due") > 0) Red else Green, bold = true
+                                    "Due", rs(dueAmt),
+                                    if (dueAmt > 0) Red else Green, bold = true
                                 )
+                                val changeAmt = if (o.has("change_amount")) {
+                                    o.d("change_amount")
+                                } else o.d("change")
+                                if (changeAmt > 0) {
+                                    KeyValue("Change Return", rs(changeAmt), Green, bold = true)
+                                }
                             }
                         }
                     }
@@ -378,10 +422,21 @@ fun OrderDetailScreen(isPurchase: Boolean, orderId: Int, onDeleted: () -> Unit =
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f)) {
                                         Text(
-                                            (pay.s("method") ?: "Payment").replaceFirstChar { it.uppercase() },
+                                            ReceiptPayment(
+                                                method = pay.s("method"),
+                                                methodName = pay.s("method_name"),
+                                                amount = pay.d("amount"),
+                                                bankName = pay.s("bank_name"),
+                                                chequeNo = pay.s("cheque_no")
+                                            ).label.removeSuffix(":"),
                                             fontWeight = FontWeight.SemiBold, color = Ink
                                         )
-                                        Text(prettyDateTime(pay.s("created_at")), color = Grey, fontSize = 12.sp)
+                                        if (pay.s("created_at") != null) {
+                                            Text(
+                                                prettyDateTime(pay.s("created_at")),
+                                                color = Grey, fontSize = 12.sp
+                                            )
+                                        }
                                     }
                                     Text(rs(pay.d("amount")), fontWeight = FontWeight.Bold, color = Green)
                                 }
@@ -395,32 +450,7 @@ fun OrderDetailScreen(isPurchase: Boolean, orderId: Int, onDeleted: () -> Unit =
     }
 }
 
-fun receiptFromSale(o: JSONObject): Receipt {
-    val items = o.arr("items").map { li ->
-        val name = listOfNotNull(li.s("product_name"), li.s("variant_name"))
-            .joinToString(" - ").ifBlank { "-" }
-        ReceiptItem(
-            name = name,
-            qty = li.d("quantity").takeIf { it > 0 } ?: li.d("qty"),
-            unitPrice = li.d("unit_price"),
-            total = li.d("total_price").takeIf { it > 0 }
-                ?: (li.d("quantity") * li.d("unit_price"))
-        )
-    }
-    val discount = o.d("discount").takeIf { it > 0 } ?: o.d("total_discount")
-    return Receipt(
-        invoiceNo = o.s("invoice_no") ?: "#${o.i("id")}",
-        dateText = prettyDateTime(o.s("created_at")),
-        customerName = o.s("customer_name"),
-        items = items,
-        subtotal = if (discount > 0) o.d("grand_total") + discount else null,
-        discount = discount,
-        total = o.d("grand_total"),
-        paid = o.d("paid_amount"),
-        due = o.d("due"),
-        change = 0.0
-    )
-}
+fun receiptFromSale(o: JSONObject): Receipt = receiptFromInvoiceJson(o)
 
 @Composable
 fun SaleReturnScreen(sale: JSONObject, onDone: (String) -> Unit, onBack: () -> Unit) {

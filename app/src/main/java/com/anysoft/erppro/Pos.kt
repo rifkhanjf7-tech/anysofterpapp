@@ -122,6 +122,7 @@ fun PosScreen() {
     var success by remember { mutableStateOf<JSONObject?>(null) }
     var lastReceipt by remember { mutableStateOf<Receipt?>(null) }
     var printing by remember { mutableStateOf(false) }
+    var showPreview by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     val subtotal = cart.sumOf { it.grossTotal }
@@ -238,6 +239,7 @@ fun PosScreen() {
         checkoutError = null
         success = null
         lastReceipt = null
+        showPreview = false
         idempotencyKey = UUID.randomUUID().toString()
         stage = PosStage.PRODUCTS
     }
@@ -318,31 +320,59 @@ fun PosScreen() {
         val cartSnapshot = cart.toList()
         val totalSnapshot = total
         val customerSnapshot = customerName
+        val subtotalSnapshot = subtotal
+        val discountSnapshot = itemDiscounts + orderDisc
+        val paidSnapshot = paidTotal
+        val dueSnapshot = (remaining + creditTotal).coerceAtLeast(0.0)
+        val changeSnapshot = changeDue
+        val paymentsSnapshot = activeRows.map { row ->
+            ReceiptPayment(
+                method = row.method.toString(),
+                methodName = paymentMethodLabel(row.method),
+                amount = parseAmount(row.amount),
+                bankName = banks.firstOrNull { it.first == row.bankId }?.second,
+                chequeNo = row.chequeNo.trim().takeIf { it.isNotBlank() }
+            )
+        }
         checkoutLoading = true
         scope.launch {
             try {
-                val resp = objOf(Api.postRoute("pos/checkout", body), "invoice", "sale")
+                val raw = Api.postRoute("pos/checkout", body)
+                val resp = objOf(raw, "invoice", "sale")
+                // Contract fields may sit beside a nested invoice object.
+                if (raw is JSONObject && raw !== resp) {
+                    listOf(
+                        "store", "customer", "salesman", "items", "payments",
+                        "invoice_no", "created_at", "subtotal", "discount",
+                        "tax_amount", "grand_total", "paid_amount",
+                        "balance_due", "change_amount", "payment_method_name"
+                    ).forEach { key ->
+                        if (!resp.has(key) && raw.has(key)) resp.put(key, raw.opt(key))
+                    }
+                }
                 success = resp
                 val now = SimpleDateFormat("dd MMM yyyy, h:mm a", Locale.US).format(Date())
-                val grand = when {
-                    resp.has("grand_total") -> resp.d("grand_total")
-                    resp.has("total") -> resp.d("total")
-                    else -> totalSnapshot
-                }
-                lastReceipt = Receipt(
-                    invoiceNo = resp.s("invoice_no") ?: "#${resp.i("invoice_id")}",
-                    dateText = now,
-                    customerName = customerSnapshot,
-                    items = cartSnapshot.map {
-                        ReceiptItem(it.displayName, it.qty, it.unitPrice, it.lineTotal)
+                lastReceipt = receiptFromInvoiceJson(
+                    resp,
+                    fallbackItems = cartSnapshot.map {
+                        ReceiptItem(
+                            name = it.productName,
+                            qty = it.qty,
+                            unitPrice = it.unitPrice,
+                            total = it.lineTotal,
+                            variantName = it.variantName,
+                            sku = it.sku
+                        )
                     },
-                    subtotal = if (resp.has("subtotal")) resp.d("subtotal") else subtotal,
-                    discount = if (resp.has("discount")) resp.d("discount")
-                        else itemDiscounts + orderDisc,
-                    total = grand,
-                    paid = if (resp.has("paid_amount")) resp.d("paid_amount") else resp.d("paid"),
-                    due = resp.d("due"),
-                    change = resp.d("change")
+                    fallbackCustomerName = customerSnapshot,
+                    fallbackDateText = now,
+                    fallbackPayments = paymentsSnapshot,
+                    fallbackSubtotal = subtotalSnapshot,
+                    fallbackDiscount = discountSnapshot,
+                    fallbackTotal = totalSnapshot,
+                    fallbackPaid = paidSnapshot,
+                    fallbackDue = dueSnapshot,
+                    fallbackChange = changeSnapshot
                 )
                 cart.clear()
                 payments.clear()
@@ -777,57 +807,33 @@ fun PosScreen() {
                 color = Grey, fontSize = 15.sp
             )
             Spacer(Modifier.height(18.dp))
-            AppCard {
-                Column {
-                    if (resp != null && resp.has("subtotal")) {
-                        KeyValue("Subtotal", rs(resp.d("subtotal")))
-                    }
-                    if (resp != null && resp.d("item_discount") > 0) {
-                        KeyValue("Item discounts", "-${rs(resp.d("item_discount"))}", Red)
-                    }
-                    if (resp != null && resp.d("bill_discount") > 0) {
-                        KeyValue("Bill discount", "-${rs(resp.d("bill_discount"))}", Red)
-                    }
-                    if (resp != null && resp.d("tax_amount") > 0) {
-                        KeyValue("Tax", rs(resp.d("tax_amount")))
-                    }
-                    KeyValue(
-                        "Grand total",
-                        rs(
-                            when {
-                                resp != null && resp.has("grand_total") -> resp.d("grand_total")
-                                else -> resp?.d("total") ?: 0.0
-                            }
-                        ),
-                        Ink, bold = true
-                    )
-                    KeyValue(
-                        "Paid",
-                        rs(
-                            if (resp != null && resp.has("paid_amount")) resp.d("paid_amount")
-                            else resp?.d("paid") ?: 0.0
-                        ),
-                        Green
-                    )
-                    resp?.arr("payments")?.forEach { pay ->
-                        KeyValue(
-                            paymentMethodLabel(pay.i("method")),
-                            rs(pay.d("amount")), Grey
-                        )
-                    }
-                    if ((resp?.d("due") ?: 0.0) > 0) {
-                        KeyValue("Due", rs(resp?.d("due") ?: 0.0), Red, bold = true)
-                    }
-                    if ((resp?.d("change") ?: 0.0) > 0) {
-                        KeyValue("Change", rs(resp?.d("change") ?: 0.0), Green, bold = true)
-                    }
-                }
+            val receipt = lastReceipt
+            if (receipt != null) {
+                ReceiptPreviewCard(receipt)
             }
             if (message != null) {
                 Spacer(Modifier.height(10.dp))
                 MessageBanner(message, messageIsError)
             }
             Spacer(Modifier.height(18.dp))
+            if (showPreview && lastReceipt != null) {
+                val previewReceipt = lastReceipt!!
+                ReceiptPreviewDialog(
+                    receipt = previewReceipt,
+                    printing = printing,
+                    onPrint = { if (!printing) printAction(previewReceipt) },
+                    onDismiss = { showPreview = false }
+                )
+            }
+            OutlinedButton(
+                onClick = { showPreview = true },
+                enabled = lastReceipt != null,
+                modifier = Modifier.fillMaxWidth().height(52.dp),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Text("Preview invoice", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            }
+            Spacer(Modifier.height(10.dp))
             Button(
                 onClick = { lastReceipt?.let { printAction(it) } },
                 enabled = !printing && lastReceipt != null,
