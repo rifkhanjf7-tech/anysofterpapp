@@ -12,10 +12,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Assessment
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.PointOfSale
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -77,11 +77,8 @@ private fun AppRoot() {
             } catch (e: ApiException) {
                 if (e.code == 401 || e.code == 403) {
                     Prefs.clearSession()
-                    Phase.LOGIN
-                } else {
-                    // Offline / server unreachable: keep token, let user retry from login screen
-                    Phase.LOGIN
                 }
+                Phase.LOGIN
             } catch (e: Exception) {
                 Phase.LOGIN
             }
@@ -120,25 +117,36 @@ private fun MainShell(onLogout: () -> Unit, onChangeServer: () -> Unit) {
     var tab by remember { mutableStateOf("dashboard") }
     // Detail overlays (null = none)
     var productId by remember { mutableStateOf<Int?>(null) }
+    var productFormId by remember { mutableStateOf<Int?>(null) } // -1 = new product
     var saleId by remember { mutableStateOf<Int?>(null) }
     var purchaseId by remember { mutableStateOf<Int?>(null) }
+    var quotationId by remember { mutableStateOf<Int?>(null) }
+    var quotationFormId by remember { mutableStateOf<Int?>(null) } // -1 = new quotation
     // Secondary screens opened from dashboard/more shortcuts
-    var secondary by remember { mutableStateOf<String?>(null) } // customers/suppliers/purchases
+    var secondary by remember { mutableStateOf<String?>(null) }
 
-    val tabs = listOf(
-        TabDef("dashboard", "Dashboard", Icons.Filled.Dashboard),
-        TabDef("products", "Products", Icons.Filled.Inventory2),
-        TabDef("sales", "Sales", Icons.Filled.ReceiptLong),
-        TabDef("reports", "Reports", Icons.Filled.Assessment),
-        TabDef("more", "More", Icons.Filled.MoreHoriz)
-    )
+    val tabs = buildList {
+        add(TabDef("dashboard", "Dashboard", Icons.Filled.Dashboard))
+        if (hasPerm("view_pos")) add(TabDef("pos", "POS", Icons.Filled.PointOfSale))
+        if (hasPerm("view_products")) add(TabDef("products", "Products", Icons.Filled.Inventory2))
+        if (hasPerm("view_sales")) add(TabDef("sales", "Sales", Icons.Filled.ReceiptLong))
+        add(TabDef("more", "More", Icons.Filled.MoreHoriz))
+    }
 
-    fun openTab(key: String) {
+    fun clearOverlays() {
         productId = null
+        productFormId = null
         saleId = null
         purchaseId = null
+        quotationId = null
+        quotationFormId = null
+    }
+
+    fun openTab(key: String) {
+        clearOverlays()
         when (key) {
-            "customers", "suppliers", "purchases" -> secondary = key
+            "customers", "suppliers", "purchases", "quotations",
+            "brands", "categories", "units", "reports", "settings" -> secondary = key
             else -> {
                 secondary = null
                 tab = key
@@ -147,18 +155,31 @@ private fun MainShell(onLogout: () -> Unit, onChangeServer: () -> Unit) {
     }
 
     val title = when {
+        productFormId != null -> if (productFormId == -1) "Add Product" else "Edit Product"
+        quotationFormId != null -> if (quotationFormId == -1) "New Quotation" else "Edit Quotation"
+        quotationId != null -> "Quotation Details"
         productId != null -> "Product Details"
         saleId != null -> "Sale Details"
         purchaseId != null -> "Purchase Details"
         secondary == "customers" -> "Customers"
         secondary == "suppliers" -> "Suppliers"
         secondary == "purchases" -> "Purchases"
+        secondary == "quotations" -> "Quotations"
+        secondary == "brands" -> "Brands"
+        secondary == "categories" -> "Categories"
+        secondary == "units" -> "Units"
+        secondary == "reports" -> "Reports"
+        secondary == "settings" -> "Settings & Printer"
         else -> tabs.firstOrNull { it.key == tab }?.label ?: "Anysoft ERP"
     }
-    val showBack = productId != null || saleId != null || purchaseId != null || secondary != null
+    val showBack = productId != null || productFormId != null || saleId != null ||
+        purchaseId != null || quotationId != null || quotationFormId != null || secondary != null
 
     fun goBack() {
         when {
+            productFormId != null -> productFormId = null
+            quotationFormId != null -> quotationFormId = null
+            quotationId != null -> quotationId = null
             productId != null -> productId = null
             saleId != null -> saleId = null
             purchaseId != null -> purchaseId = null
@@ -190,7 +211,8 @@ private fun MainShell(onLogout: () -> Unit, onChangeServer: () -> Unit) {
             NavigationBar(containerColor = Color.White) {
                 tabs.forEach { t ->
                     NavigationBarItem(
-                        selected = tab == t.key && secondary == null,
+                        selected = tab == t.key && secondary == null &&
+                            productId == null && saleId == null && quotationId == null,
                         onClick = { openTab(t.key) },
                         icon = { Icon(t.icon, contentDescription = t.label) },
                         label = { Text(t.label) },
@@ -208,20 +230,71 @@ private fun MainShell(onLogout: () -> Unit, onChangeServer: () -> Unit) {
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
             when {
-                productId != null -> ProductDetailScreen(productId!!)
-                saleId != null -> OrderDetailScreen(isPurchase = false, orderId = saleId!!)
+                productFormId != null -> ProductFormScreen(
+                    productId = productFormId!!.takeIf { it > 0 },
+                    onSaved = {
+                        val wasEdit = productFormId!! > 0
+                        productFormId = null
+                        if (!wasEdit) {
+                            secondary = null
+                            tab = "products"
+                        }
+                    }
+                )
+                quotationFormId != null -> QuotationFormScreen(
+                    quotationId = quotationFormId!!.takeIf { it > 0 },
+                    onSaved = { quotationFormId = null }
+                )
+                quotationId != null -> QuotationDetailScreen(
+                    quotationId = quotationId!!,
+                    onEdit = { quotationFormId = it },
+                    onDeleted = { quotationId = null },
+                    onConverted = { invoiceId ->
+                        if (invoiceId != null) {
+                            quotationId = null
+                            secondary = null
+                            tab = "sales"
+                            saleId = invoiceId
+                        }
+                    }
+                )
+                productId != null -> ProductDetailScreen(
+                    productId = productId!!,
+                    onEdit = { productFormId = it },
+                    onDeleted = { productId = null }
+                )
+                saleId != null -> OrderDetailScreen(
+                    isPurchase = false,
+                    orderId = saleId!!,
+                    onDeleted = { saleId = null }
+                )
                 purchaseId != null -> OrderDetailScreen(isPurchase = true, orderId = purchaseId!!)
                 secondary == "customers" -> PeopleScreen(isSupplier = false)
                 secondary == "suppliers" -> PeopleScreen(isSupplier = true)
                 secondary == "purchases" -> OrdersScreen(isPurchase = true) { purchaseId = it }
+                secondary == "quotations" -> QuotationsScreen(
+                    onOpen = { quotationId = it },
+                    onCreate = { quotationFormId = -1 }
+                )
+                secondary == "brands" -> ManageScreen("brands")
+                secondary == "categories" -> ManageScreen("categories")
+                secondary == "units" -> ManageScreen("units")
+                secondary == "reports" -> ReportsScreen()
+                secondary == "settings" -> SettingsScreen(
+                    onChangeServer = onChangeServer,
+                    onLogout = onLogout
+                )
                 tab == "dashboard" -> DashboardScreen(
                     onOpenTab = { openTab(it) },
                     onOpenProduct = { productId = it },
                     onOpenSale = { saleId = it }
                 )
-                tab == "products" -> ProductsScreen { productId = it }
+                tab == "pos" -> PosScreen()
+                tab == "products" -> ProductsScreen(
+                    onOpenProduct = { productId = it },
+                    onAddProduct = { productFormId = -1 }
+                )
                 tab == "sales" -> OrdersScreen(isPurchase = false) { saleId = it }
-                tab == "reports" -> ReportsScreen()
                 else -> MoreScreen(
                     onOpenTab = { openTab(it) },
                     onChangeServer = onChangeServer,

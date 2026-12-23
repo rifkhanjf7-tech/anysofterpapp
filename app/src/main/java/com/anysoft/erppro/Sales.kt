@@ -12,7 +12,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
@@ -160,13 +162,24 @@ fun OrdersScreen(isPurchase: Boolean, onOpen: (Int) -> Unit) {
 }
 
 @Composable
-fun OrderDetailScreen(isPurchase: Boolean, orderId: Int) {
+fun OrderDetailScreen(isPurchase: Boolean, orderId: Int, onDeleted: () -> Unit = {}) {
     val endpoint = if (isPurchase) "purchases" else "sales"
     val partyKey = if (isPurchase) "supplier_name" else "customer_name"
     var data by remember { mutableStateOf<JSONObject?>(null) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var messageIsError by remember { mutableStateOf(false) }
+    var showDelete by remember { mutableStateOf(false) }
+    var showEdit by remember { mutableStateOf(false) }
+    var showReturn by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var printing by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val printAction = rememberPrintAction(
+        onStatus = { msg, isErr -> message = msg; messageIsError = isErr },
+        onBusyChanged = { printing = it }
+    )
 
     suspend fun load() {
         if (data == null) loading = true
@@ -182,6 +195,91 @@ fun OrderDetailScreen(isPurchase: Boolean, orderId: Int) {
 
     LaunchedEffect(orderId) { load() }
 
+    if (showReturn && data != null && !isPurchase) {
+        SaleReturnScreen(
+            sale = data!!,
+            onDone = { msg ->
+                showReturn = false
+                message = msg
+                messageIsError = false
+                scope.launch { load() }
+            },
+            onBack = { showReturn = false }
+        )
+        return
+    }
+    if (showDelete) {
+        ConfirmDialog(
+            title = "Delete / cancel sale?",
+            message = "Invoice ${data?.s("invoice_no") ?: orderId} will be deleted or cancelled and stock reversed by the server. Continue?",
+            confirmLabel = "Delete Sale",
+            busy = busy,
+            onConfirm = {
+                busy = true
+                scope.launch {
+                    try {
+                        Api.deleteRoute("sales/$orderId")
+                        showDelete = false
+                        onDeleted()
+                    } catch (e: Exception) {
+                        showDelete = false
+                        message = e.message ?: "Could not delete sale."
+                        messageIsError = true
+                    } finally {
+                        busy = false
+                    }
+                }
+            },
+            onDismiss = { showDelete = false }
+        )
+    }
+    if (showEdit && data != null) {
+        var discountText by remember {
+            mutableStateOf(fmtInput(data!!.d("discount").takeIf { it > 0 } ?: data!!.d("total_discount")))
+        }
+        var noteText by remember { mutableStateOf(data!!.s("note") ?: data!!.s("notes") ?: "") }
+        var editError by remember { mutableStateOf<String?>(null) }
+        AlertDialog(
+            onDismissRequest = { if (!busy) showEdit = false },
+            title = { Text("Edit sale", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    AmountField("Discount (Rs.)", discountText, { discountText = it })
+                    FormField("Note", noteText, { noteText = it }, singleLine = false)
+                    if (editError != null) MessageBanner(editError, isError = true)
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        busy = true
+                        editError = null
+                        scope.launch {
+                            try {
+                                val body = JSONObject()
+                                    .put("discount", parseAmount(discountText))
+                                    .put("note", noteText.trim())
+                                Api.putRoute("sales/$orderId", body)
+                                showEdit = false
+                                message = "Sale updated."
+                                messageIsError = false
+                                load()
+                            } catch (e: Exception) {
+                                editError = e.message ?: "Could not update sale."
+                            } finally {
+                                busy = false
+                            }
+                        }
+                    },
+                    enabled = !busy
+                ) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showEdit = false }, enabled = !busy) { Text("Cancel") }
+            }
+        )
+    }
+
     Refreshable(onRefresh = { load() }) {
         when {
             loading && data == null -> LoadingBox()
@@ -193,6 +291,23 @@ fun OrderDetailScreen(isPurchase: Boolean, orderId: Int) {
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     item { Spacer(Modifier.height(4.dp)) }
+                    if (message != null) {
+                        item { MessageBanner(message, messageIsError) }
+                    }
+                    if (!isPurchase && hasPerm("view_sales")) {
+                        item {
+                            ActionRow(
+                                listOf(
+                                    Triple(if (printing) "Printing..." else "Print", false) {
+                                        if (!printing) printAction(receiptFromSale(o))
+                                    },
+                                    Triple("Return", false) { showReturn = true },
+                                    Triple("Edit", false) { showEdit = true },
+                                    Triple("Delete", true) { showDelete = true }
+                                )
+                            )
+                        }
+                    }
                     item {
                         AppCard {
                             Column {
@@ -277,5 +392,190 @@ fun OrderDetailScreen(isPurchase: Boolean, orderId: Int) {
                 }
             }
         }
+    }
+}
+
+fun receiptFromSale(o: JSONObject): Receipt {
+    val items = o.arr("items").map { li ->
+        val name = listOfNotNull(li.s("product_name"), li.s("variant_name"))
+            .joinToString(" - ").ifBlank { "-" }
+        ReceiptItem(
+            name = name,
+            qty = li.d("quantity").takeIf { it > 0 } ?: li.d("qty"),
+            unitPrice = li.d("unit_price"),
+            total = li.d("total_price").takeIf { it > 0 }
+                ?: (li.d("quantity") * li.d("unit_price"))
+        )
+    }
+    val discount = o.d("discount").takeIf { it > 0 } ?: o.d("total_discount")
+    return Receipt(
+        invoiceNo = o.s("invoice_no") ?: "#${o.i("id")}",
+        dateText = prettyDateTime(o.s("created_at")),
+        customerName = o.s("customer_name"),
+        items = items,
+        subtotal = if (discount > 0) o.d("grand_total") + discount else null,
+        discount = discount,
+        total = o.d("grand_total"),
+        paid = o.d("paid_amount"),
+        due = o.d("due"),
+        change = 0.0
+    )
+}
+
+@Composable
+fun SaleReturnScreen(sale: JSONObject, onDone: (String) -> Unit, onBack: () -> Unit) {
+    val saleId = sale.i("id")
+    val lineItems = sale.arr("items")
+    val returnQty = remember {
+        androidx.compose.runtime.mutableStateListOf<Double>().apply {
+            repeat(lineItems.size) { add(0.0) }
+        }
+    }
+    var refundMethod by remember { mutableStateOf("cash") }
+    var note by remember { mutableStateOf("") }
+    var saving by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+
+    fun itemId(li: JSONObject): Int =
+        li.i("id").takeIf { it > 0 } ?: li.i("invoice_item_id")
+
+    val refundTotal = lineItems.indices.sumOf { idx ->
+        returnQty.getOrElse(idx) { 0.0 } * lineItems[idx].d("unit_price")
+    }
+
+    LazyColumn(
+        Modifier.fillMaxSize().padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item { Spacer(Modifier.height(4.dp)) }
+        item {
+            AppCard {
+                Column {
+                    Text(
+                        "Return items - ${sale.s("invoice_no") ?: "#$saleId"}",
+                        fontWeight = FontWeight.Bold, color = Ink, fontSize = 16.sp
+                    )
+                    Text(
+                        "Pick how many of each item the customer returns.",
+                        color = Grey, fontSize = 13.sp
+                    )
+                }
+            }
+        }
+        if (lineItems.isEmpty()) {
+            item { AppCard { EmptyBox("No items on this sale") } }
+        } else {
+            items(lineItems.size) { idx ->
+                val li = lineItems[idx]
+                val soldQty = li.d("quantity").takeIf { it > 0 } ?: li.d("qty")
+                AppCard {
+                    Column {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    li.s("product_name") ?: "-",
+                                    fontWeight = FontWeight.SemiBold, color = Ink
+                                )
+                                val meta = listOfNotNull(li.s("variant_name"), li.s("sku")?.let { "SKU $it" })
+                                    .joinToString("  •  ")
+                                if (meta.isNotBlank()) Text(meta, color = Grey, fontSize = 12.sp)
+                                Text(
+                                    "Sold ${qty(soldQty)} x ${rs(li.d("unit_price"))}",
+                                    color = Grey, fontSize = 13.sp
+                                )
+                                if (itemId(li) <= 0) {
+                                    Text(
+                                        "Item id missing from server - return may fail.",
+                                        color = Red, fontSize = 12.sp
+                                    )
+                                }
+                            }
+                            Text(
+                                rs(returnQty.getOrElse(idx) { 0.0 } * li.d("unit_price")),
+                                fontWeight = FontWeight.Bold, color = Blue
+                            )
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Return qty", color = Grey, fontSize = 13.sp)
+                            Spacer(Modifier.width(12.dp))
+                            QtyStepper(
+                                returnQty.getOrElse(idx) { 0.0 },
+                                { q -> returnQty[idx] = q.coerceIn(0.0, soldQty) },
+                                min = 0.0, max = soldQty
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        item {
+            AppCard {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("Refund method", fontWeight = FontWeight.Bold, color = Ink)
+                    ChoiceChips(listOf("cash", "bank", "credit"), refundMethod) { refundMethod = it }
+                    FormField("Note", note, { note = it })
+                    KeyValue("Refund total", rs(refundTotal), Blue, bold = true)
+                }
+            }
+        }
+        if (error != null) {
+            item { MessageBanner(error, isError = true) }
+        }
+        item {
+            PrimaryButton(
+                "Process Return  •  ${rs(refundTotal)}",
+                onClick = {
+                    val itemsJson = org.json.JSONArray()
+                    var missingId = false
+                    lineItems.indices.forEach { idx ->
+                        val q = returnQty.getOrElse(idx) { 0.0 }
+                        if (q > 0) {
+                            val id = itemId(lineItems[idx])
+                            if (id <= 0) missingId = true
+                            itemsJson.put(
+                                JSONObject()
+                                    .put("invoice_item_id", id)
+                                    .put("qty", q)
+                            )
+                        }
+                    }
+                    if (itemsJson.length() == 0) {
+                        error = "Select at least one item to return."
+                        return@PrimaryButton
+                    }
+                    if (missingId) {
+                        error = "Server did not send item ids for this sale, so the return cannot be processed from the app yet."
+                        return@PrimaryButton
+                    }
+                    saving = true
+                    error = null
+                    scope.launch {
+                        try {
+                            val body = JSONObject()
+                                .put("items", itemsJson)
+                                .put("refund_method", refundMethod)
+                            if (note.isNotBlank()) body.put("note", note.trim())
+                            Api.postRoute("sales/$saleId/return", body)
+                            onDone("Return processed. Refund ${rs(refundTotal)} via $refundMethod.")
+                        } catch (e: Exception) {
+                            error = e.message ?: "Return failed."
+                        } finally {
+                            saving = false
+                        }
+                    }
+                },
+                loading = saving
+            )
+        }
+        item {
+            androidx.compose.material3.OutlinedButton(
+                onClick = onBack,
+                enabled = !saving,
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Back to sale", fontWeight = FontWeight.Bold) }
+        }
+        item { Spacer(Modifier.height(16.dp)) }
     }
 }

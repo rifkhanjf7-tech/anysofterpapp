@@ -5,7 +5,7 @@ Not a WebView wrapper.
 
 - Package: `com.anysoft.erppro`
 - App name: **Anysoft ERP**
-- Version: 1.0 (versionCode 1), minSdk 24
+- Version: 1.1 (versionCode 2), minSdk 24
 
 ## Phase 1 (read-only)
 
@@ -24,7 +24,23 @@ Not a WebView wrapper.
 - **More** — company/store/user info, shortcuts, change server, logout
 - Pull-to-refresh, loading / empty / error-with-retry states throughout
 
-**Phase 2 (planned):** POS billing inside the app. Phase 1 is read-only.
+## Phase 2 (v1.1)
+
+- **POS** — product search/grid, camera barcode scan (ZXing), variant picker,
+  cart with qty/price/discount editing, customer picker + quick-add, order
+  discount, split cash/card/bank/credit payment, idempotent checkout
+- **Thermal print** — Bluetooth ESC/POS 58mm (32 chars), paired-printer picker
+  saved in Settings, SPP with RFCOMM channel-1 fallback (PT-210), print from
+  POS success and sale detail
+- **Products** — add/edit/delete, variants editor, barcode scan-to-fill,
+  category/brand/unit dropdowns, show-on-web, stock adjust
+- **Brands / Categories / Units** — manage screens (add/edit/delete)
+- **Customers / Suppliers** — add/edit/delete, record payment, due shown
+- **Sales** — print, return (item qty + refund method), edit discount/note,
+  delete/cancel
+- **Quotations** — list, create/edit, detail, convert to sale, delete
+- **Permissions** — login/me `permissions` + `is_admin` gate tabs and menus
+  (`hasPerm`); legacy servers without the field stay allow-all
 
 ## API
 
@@ -36,8 +52,8 @@ Envelope: { "ok": true, "data": ... } / { "ok": false, "error": "..." }
 Auth: Authorization: Bearer <token>
 ```
 
-Endpoints used: `POST login`, `GET me`, `GET dashboard`, `GET categories`,
-`GET products`, `GET products/{id}`, `GET sales`, `GET sales/{id}`,
+Phase 1 endpoints (path style): `POST login`, `GET me`, `GET dashboard`,
+`GET categories`, `GET products`, `GET products/{id}`, `GET sales`, `GET sales/{id}`,
 `GET purchases`, `GET purchases/{id}`, `GET customers`, `GET suppliers`,
 `GET reports/sales`, `GET reports/purchase`, `GET reports/stock`,
 `GET reports/profit`.

@@ -136,11 +136,21 @@ fun DashboardScreen(
                     item {
                         SectionTitle("Quick actions")
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            QuickAction(Icons.Filled.Inventory2, "Products", Modifier.weight(1f)) { onOpenTab("products") }
-                            QuickAction(Icons.Filled.ReceiptLong, "Sales", Modifier.weight(1f)) { onOpenTab("sales") }
-                            QuickAction(Icons.Filled.ShoppingCart, "Purchases", Modifier.weight(1f)) { onOpenTab("purchases") }
-                            QuickAction(Icons.Filled.People, "Customers", Modifier.weight(1f)) { onOpenTab("customers") }
-                            QuickAction(Icons.Filled.Assessment, "Reports", Modifier.weight(1f)) { onOpenTab("reports") }
+                            if (hasPerm("view_pos")) {
+                                QuickAction(Icons.Filled.ShoppingCart, "POS", Modifier.weight(1f)) { onOpenTab("pos") }
+                            }
+                            if (hasPerm("view_products")) {
+                                QuickAction(Icons.Filled.Inventory2, "Products", Modifier.weight(1f)) { onOpenTab("products") }
+                            }
+                            if (hasPerm("view_sales")) {
+                                QuickAction(Icons.Filled.ReceiptLong, "Sales", Modifier.weight(1f)) { onOpenTab("sales") }
+                            }
+                            if (hasPerm("view_customers")) {
+                                QuickAction(Icons.Filled.People, "Customers", Modifier.weight(1f)) { onOpenTab("customers") }
+                            }
+                            if (hasPerm("view_reports")) {
+                                QuickAction(Icons.Filled.Assessment, "Reports", Modifier.weight(1f)) { onOpenTab("reports") }
+                            }
                         }
                     }
                     item {

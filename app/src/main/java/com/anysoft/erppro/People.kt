@@ -12,19 +12,30 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Assessment
+import androidx.compose.material.icons.filled.Category
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Dns
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Logout
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material.icons.filled.Store
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -43,6 +54,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
@@ -60,7 +72,15 @@ fun PeopleScreen(isSupplier: Boolean) {
     var loading by remember { mutableStateOf(true) }
     var loadingMore by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var messageIsError by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<JSONObject?>(null) }
+    var showForm by remember { mutableStateOf(false) }
+    var paying by remember { mutableStateOf<JSONObject?>(null) }
+    var deleting by remember { mutableStateOf<JSONObject?>(null) }
+    var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val singular = if (isSupplier) "Supplier" else "Customer"
 
     suspend fun load(reset: Boolean) {
         if (reset) {
@@ -90,12 +110,72 @@ fun PeopleScreen(isSupplier: Boolean) {
         load(reset = true)
     }
 
+    if (showForm) {
+        PersonFormDialog(
+            isSupplier = isSupplier,
+            existing = editing,
+            onSaved = { msg ->
+                showForm = false
+                editing = null
+                message = msg
+                messageIsError = false
+                scope.launch { load(true) }
+            },
+            onDismiss = { showForm = false; editing = null }
+        )
+    }
+    paying?.let { person ->
+        PersonPaymentDialog(
+            isSupplier = isSupplier,
+            person = person,
+            onDone = { msg ->
+                paying = null
+                message = msg
+                messageIsError = false
+                scope.launch { load(true) }
+            },
+            onDismiss = { paying = null }
+        )
+    }
+    deleting?.let { person ->
+        ConfirmDialog(
+            title = "Delete $singular?",
+            message = "\"${person.s("name") ?: singular}\" will be deleted. This cannot be undone.",
+            confirmLabel = "Delete",
+            busy = busy,
+            onConfirm = {
+                busy = true
+                scope.launch {
+                    try {
+                        Api.deleteRoute("$endpoint/${person.i("id")}")
+                        deleting = null
+                        message = "$singular deleted."
+                        messageIsError = false
+                        load(true)
+                    } catch (e: Exception) {
+                        deleting = null
+                        message = e.message ?: "Could not delete."
+                        messageIsError = true
+                    } finally {
+                        busy = false
+                    }
+                }
+            },
+            onDismiss = { deleting = null }
+        )
+    }
+
+    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Spacer(Modifier.height(12.dp))
         SearchField(
             search, { search = it },
             if (isSupplier) "Search suppliers..." else "Search customers..."
         )
+        if (message != null) {
+            Spacer(Modifier.height(8.dp))
+            MessageBanner(message, messageIsError)
+        }
         Spacer(Modifier.height(10.dp))
         Refreshable(onRefresh = { load(reset = true) }) {
             when {
@@ -149,6 +229,14 @@ fun PeopleScreen(isSupplier: Boolean) {
                                     MiniStat("Paid", rs(person.d("total_paid")), Modifier.weight(1f))
                                     MiniStat("Returns", rs(person.d("total_returns")), Modifier.weight(1f))
                                 }
+                                Spacer(Modifier.height(10.dp))
+                                ActionRow(
+                                    listOf(
+                                        Triple("Payment", false) { paying = person },
+                                        Triple("Edit", false) { editing = person; showForm = true },
+                                        Triple("Delete", true) { deleting = person }
+                                    )
+                                )
                             }
                         }
                     }
@@ -170,10 +258,19 @@ fun PeopleScreen(isSupplier: Boolean) {
                             }
                         }
                     }
-                    item { Spacer(Modifier.height(16.dp)) }
+                    item { Spacer(Modifier.height(80.dp)) }
                 }
             }
         }
+    }
+    FloatingActionButton(
+        onClick = { editing = null; showForm = true },
+        containerColor = Blue,
+        contentColor = Color.White,
+        modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp)
+    ) {
+        Icon(Icons.Filled.Add, contentDescription = "Add $singular")
+    }
     }
 }
 
@@ -223,6 +320,7 @@ fun MoreScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         user?.s("username")?.let { Badge(it, Color.White, BlueDark) }
                         user?.s("role")?.let { Badge(it.replaceFirstChar { c -> c.uppercase() }, BlueLight, BlueDark) }
+                        if (isAdmin()) Badge("Admin", GreenLight, Green)
                     }
                 }
             }
@@ -231,9 +329,26 @@ fun MoreScreen(
         item {
             AppCard {
                 Column {
-                    MoreRow(Icons.Filled.People, "Customers", "View customers and dues") { onOpenTab("customers") }
-                    MoreRow(Icons.Filled.Store, "Suppliers", "View suppliers and dues") { onOpenTab("suppliers") }
-                    MoreRow(Icons.Filled.ShoppingCart, "Purchases", "Purchase orders and payments") { onOpenTab("purchases") }
+                    if (hasPerm("view_sales")) {
+                        MoreRow(Icons.Filled.Description, "Quotations", "Create, convert and manage quotations") { onOpenTab("quotations") }
+                    }
+                    if (hasPerm("view_customers")) {
+                        MoreRow(Icons.Filled.People, "Customers", "Customers, dues and payments") { onOpenTab("customers") }
+                    }
+                    if (hasPerm("view_suppliers")) {
+                        MoreRow(Icons.Filled.Store, "Suppliers", "Suppliers, dues and payments") { onOpenTab("suppliers") }
+                    }
+                    if (hasPerm("add_product")) {
+                        MoreRow(Icons.Filled.Category, "Brands", "Manage product brands") { onOpenTab("brands") }
+                        MoreRow(Icons.Filled.Category, "Categories", "Manage product categories") { onOpenTab("categories") }
+                        MoreRow(Icons.Filled.Category, "Units", "Manage product units") { onOpenTab("units") }
+                    }
+                    if (hasPerm("view_reports")) {
+                        MoreRow(Icons.Filled.Assessment, "Reports", "Sales, purchase, stock and profit") { onOpenTab("reports") }
+                    }
+                    if (hasPerm("view_purchases")) {
+                        MoreRow(Icons.Filled.ShoppingCart, "Purchases", "Purchase orders and payments") { onOpenTab("purchases") }
+                    }
                 }
             }
         }
@@ -241,10 +356,11 @@ fun MoreScreen(
         item {
             AppCard {
                 Column {
+                    MoreRow(Icons.Filled.Settings, "Settings & Printer", "Bluetooth thermal printer setup") { onOpenTab("settings") }
                     KeyValue("Server", Prefs.server)
                     user?.s("username")?.let { KeyValue("Username", it) }
                     user?.s("role")?.let { KeyValue("Role", it) }
-                    KeyValue("App version", "1.0")
+                    KeyValue("App version", "1.1")
                 }
             }
         }
@@ -288,4 +404,188 @@ private fun MoreRow(
         }
         Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = Grey)
     }
+}
+
+@Composable
+fun PersonFormDialog(
+    isSupplier: Boolean,
+    existing: JSONObject?,
+    onSaved: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val endpoint = if (isSupplier) "suppliers" else "customers"
+    val singular = if (isSupplier) "Supplier" else "Customer"
+    var name by remember { mutableStateOf(existing?.s("name") ?: "") }
+    var phone by remember { mutableStateOf(existing?.s("phone") ?: "") }
+    var email by remember { mutableStateOf(existing?.s("email") ?: "") }
+    var address by remember { mutableStateOf(existing?.s("address") ?: "") }
+    var company by remember { mutableStateOf(existing?.s("company_name") ?: "") }
+    var opening by remember { mutableStateOf(fmtInput(existing?.d("opening_balance") ?: 0.0)) }
+    var saving by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+
+    AlertDialog(
+        onDismissRequest = { if (!saving) onDismiss() },
+        title = {
+            Text(
+                if (existing == null) "Add $singular" else "Edit $singular",
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(
+                Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                FormField("$singular name *", name, { name = it })
+                if (isSupplier) FormField("Company name", company, { company = it })
+                FormField("Phone", phone, { phone = it }, keyboardType = KeyboardType.Phone)
+                FormField("Email", email, { email = it }, keyboardType = KeyboardType.Email)
+                FormField("Address", address, { address = it }, singleLine = false)
+                if (existing == null) {
+                    AmountField("Opening balance / due (Rs.)", opening, { opening = it })
+                }
+                if (error != null) MessageBanner(error, isError = true)
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    if (name.isBlank()) {
+                        error = "Enter the $singular name."
+                        return@Button
+                    }
+                    saving = true
+                    error = null
+                    scope.launch {
+                        try {
+                            val body = JSONObject()
+                                .put("name", name.trim())
+                                .put("phone", phone.trim())
+                                .put("email", email.trim())
+                                .put("address", address.trim())
+                            if (isSupplier) {
+                                body.put("supplier_name", name.trim())
+                                body.put("company_name", company.trim())
+                            } else {
+                                body.put("customer_name", name.trim())
+                            }
+                            if (existing == null) {
+                                body.put("opening_balance", parseAmount(opening))
+                                Api.postRoute(endpoint, body)
+                            } else {
+                                Api.putRoute("$endpoint/${existing.i("id")}", body)
+                            }
+                            onSaved("$singular saved.")
+                        } catch (e: Exception) {
+                            error = e.message ?: "Could not save $singular."
+                        } finally {
+                            saving = false
+                        }
+                    }
+                },
+                enabled = !saving
+            ) {
+                if (saving) {
+                    CircularProgressIndicator(color = Color.White, modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(8.dp))
+                }
+                Text("Save")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !saving) { Text("Cancel") }
+        }
+    )
+}
+
+@Composable
+fun PersonPaymentDialog(
+    isSupplier: Boolean,
+    person: JSONObject,
+    onDone: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val endpoint = if (isSupplier) "suppliers" else "customers"
+    var amount by remember { mutableStateOf(fmtInput(person.d("due").coerceAtLeast(0.0))) }
+    var method by remember { mutableStateOf("cash") }
+    var banks by remember { mutableStateOf<List<Pair<Int, String>>>(emptyList()) }
+    var bankId by remember { mutableStateOf<Int?>(null) }
+    var note by remember { mutableStateOf("") }
+    var saving by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(Unit) {
+        banks = loadBanks()
+        bankId = banks.firstOrNull()?.first
+    }
+
+    AlertDialog(
+        onDismissRequest = { if (!saving) onDismiss() },
+        title = {
+            Text(
+                if (isSupplier) "Pay supplier" else "Receive payment",
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                KeyValue(person.s("name") ?: "-", "Due ${rs(person.d("due"))}",
+                    if (person.d("due") > 0) Red else Green, bold = true)
+                AmountField("Amount (Rs.) *", amount, { amount = it })
+                ChoiceChips(listOf("cash", "card", "bank"), method) { method = it }
+                if (method == "bank" && banks.isNotEmpty()) {
+                    IdDropdown("Bank account", banks, bankId, { bankId = it }, allowNone = false)
+                }
+                FormField("Note", note, { note = it })
+                if (error != null) MessageBanner(error, isError = true)
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val amt = parseAmount(amount)
+                    if (amt <= 0) {
+                        error = "Enter an amount greater than zero."
+                        return@Button
+                    }
+                    if (method == "bank" && banks.isNotEmpty() && bankId == null) {
+                        error = "Select the bank account."
+                        return@Button
+                    }
+                    saving = true
+                    error = null
+                    scope.launch {
+                        try {
+                            val body = JSONObject()
+                                .put("amount", amt)
+                                .put("method", method)
+                            if (method == "bank" && bankId != null) {
+                                body.put("bank_account_id", bankId)
+                            }
+                            if (note.isNotBlank()) body.put("note", note.trim())
+                            Api.postRoute("$endpoint/${person.i("id")}/payment", body)
+                            onDone("Payment of ${rs(amt)} recorded.")
+                        } catch (e: Exception) {
+                            error = e.message ?: "Payment failed."
+                        } finally {
+                            saving = false
+                        }
+                    }
+                },
+                enabled = !saving
+            ) {
+                if (saving) {
+                    CircularProgressIndicator(color = Color.White, modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(8.dp))
+                }
+                Text("Record Payment")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !saving) { Text("Cancel") }
+        }
+    )
 }

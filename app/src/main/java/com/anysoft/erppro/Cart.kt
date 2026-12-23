@@ -1,0 +1,265 @@
+@file:OptIn(ExperimentalMaterial3Api::class)
+
+package com.anysoft.erppro
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import org.json.JSONObject
+
+data class CartItem(
+    val productId: Int,
+    val variantId: Int?,
+    val productName: String,
+    val variantName: String?,
+    val sku: String?,
+    val qty: Double = 1.0,
+    val unitPrice: Double = 0.0,
+    val discount: Double = 0.0
+) {
+    val key: String get() = "$productId/${variantId ?: 0}"
+    val lineTotal: Double get() = (qty * unitPrice - discount).coerceAtLeast(0.0)
+    val displayName: String
+        get() = if (variantName.isNullOrBlank() || variantName.equals("Default", true)) productName
+        else "$productName - $variantName"
+}
+
+/** Add to cart, merging with an existing line for the same variant. */
+fun MutableList<CartItem>.addCartItem(item: CartItem) {
+    val idx = indexOfFirst { it.key == item.key }
+    if (idx >= 0) {
+        val old = this[idx]
+        this[idx] = old.copy(qty = old.qty + item.qty)
+    } else {
+        add(item)
+    }
+}
+
+fun cartItemFrom(product: JSONObject, variant: JSONObject?): CartItem {
+    val price = variant?.d("price")?.takeIf { it > 0 } ?: product.d("price")
+    return CartItem(
+        productId = product.i("id"),
+        variantId = variant?.i("id")?.takeIf { it > 0 },
+        productName = product.s("name") ?: product.s("product_name") ?: "-",
+        variantName = variant?.s("variant_name") ?: variant?.s("name"),
+        sku = variant?.s("sku") ?: product.s("sku"),
+        qty = 1.0,
+        unitPrice = price
+    )
+}
+
+suspend fun loadBanks(): List<Pair<Int, String>> {
+    return try {
+        listOf(Api.getRoute("banks")).mapNotNull { b ->
+            val id = b.i("id")
+            if (id > 0) id to (b.s("name") ?: b.s("bank_name") ?: b.s("account_name") ?: "Bank $id")
+            else null
+        }
+    } catch (e: Exception) {
+        emptyList()
+    }
+}
+
+@Composable
+fun VariantPickerDialog(
+    product: JSONObject,
+    variants: List<JSONObject>,
+    onPick: (JSONObject) -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(product.s("name") ?: "Choose variant", fontWeight = FontWeight.Bold)
+        },
+        text = {
+            LazyColumn(
+                Modifier.fillMaxWidth().heightIn(max = 420.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(variants.size) { idx ->
+                    val v = variants[idx]
+                    AppCard(onClick = { onPick(v) }) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    v.s("variant_name") ?: v.s("name") ?: "-",
+                                    fontWeight = FontWeight.SemiBold, color = Ink
+                                )
+                                v.s("sku")?.let { Text("SKU: $it", color = Grey, fontSize = 12.sp) }
+                                Spacer(Modifier.height(4.dp))
+                                StockBadge(v.d("stock"))
+                            }
+                            Text(rs(v.d("price")), fontWeight = FontWeight.Bold, color = Blue)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+
+/** Customer search + quick-add. onPick(null, "Walk-in") for walk-in. */
+@Composable
+fun CustomerPickerDialog(
+    onPick: (Int?, String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var search by remember { mutableStateOf("") }
+    var rows by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var showQuickAdd by remember { mutableStateOf(false) }
+    var newName by remember { mutableStateOf("") }
+    var newPhone by remember { mutableStateOf("") }
+    var saving by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    suspend fun load() {
+        loading = true
+        error = null
+        try {
+            val q = StringBuilder("customers?page=1&per_page=30")
+            if (search.isNotBlank()) q.append("&search=").append(enc(search.trim()))
+            val data = Api.get(q.toString())
+            rows = listOf(data).ifEmpty { (data as? JSONObject)?.arr("items") ?: emptyList() }
+        } catch (e: Exception) {
+            error = e.message ?: "Failed to load customers."
+        } finally {
+            loading = false
+        }
+    }
+
+    LaunchedEffect(search) {
+        delay(300)
+        load()
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Select customer", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(Modifier.fillMaxWidth()) {
+                if (showQuickAdd) {
+                    FormField("Customer name *", newName, { newName = it })
+                    Spacer(Modifier.height(10.dp))
+                    FormField("Phone", newPhone, { newPhone = it }, keyboardType = KeyboardType.Phone)
+                    if (error != null) {
+                        Spacer(Modifier.height(8.dp))
+                        MessageBanner(error, isError = true)
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    PrimaryButton(
+                        "Add & Select",
+                        onClick = {
+                            if (newName.isBlank()) {
+                                error = "Enter the customer name."
+                                return@PrimaryButton
+                            }
+                            saving = true
+                            error = null
+                            scope.launch {
+                                try {
+                                    val body = JSONObject()
+                                        .put("name", newName.trim())
+                                        .put("customer_name", newName.trim())
+                                        .put("phone", newPhone.trim())
+                                    val resp = Api.postRoute("customers", body)
+                                    val id = idOf(resp, "customer")
+                                    onPick(if (id > 0) id else null, newName.trim())
+                                } catch (e: Exception) {
+                                    error = e.message ?: "Could not add customer."
+                                } finally {
+                                    saving = false
+                                }
+                            }
+                        },
+                        loading = saving
+                    )
+                    TextButton(onClick = { showQuickAdd = false }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Back to list")
+                    }
+                } else {
+                    SearchField(search, { search = it }, "Search customer / phone...")
+                    Spacer(Modifier.height(10.dp))
+                    AppCard(onClick = { onPick(null, "Walk-in Customer") }) {
+                        Text("Walk-in Customer", fontWeight = FontWeight.SemiBold, color = Ink)
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    when {
+                        loading -> Row(
+                            Modifier.fillMaxWidth().padding(16.dp),
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            CircularProgressIndicator(color = Blue)
+                        }
+                        error != null -> MessageBanner(error, isError = true)
+                        rows.isEmpty() -> EmptyBox("No customers found")
+                        else -> LazyColumn(
+                            Modifier.fillMaxWidth().heightIn(max = 320.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            items(rows.size) { idx ->
+                                val c = rows[idx]
+                                AppCard(onClick = { onPick(c.i("id"), c.s("name") ?: "-") }) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Column(Modifier.weight(1f)) {
+                                            Text(
+                                                c.s("name") ?: "-",
+                                                fontWeight = FontWeight.SemiBold, color = Ink,
+                                                maxLines = 1, overflow = TextOverflow.Ellipsis
+                                            )
+                                            c.s("phone")?.let { Text(it, color = Grey, fontSize = 12.sp) }
+                                        }
+                                        if (c.d("due") > 0) Badge("Due ${rs(c.d("due"))}", RedLight, Red)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Button(
+                        onClick = { showQuickAdd = true; error = null },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Quick add customer", color = Color.White, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}

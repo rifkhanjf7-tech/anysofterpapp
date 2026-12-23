@@ -3,6 +3,11 @@
 package com.anysoft.erppro
 
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -11,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
@@ -40,7 +46,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 @Composable
-fun ProductsScreen(onOpenProduct: (Int) -> Unit) {
+fun ProductsScreen(onOpenProduct: (Int) -> Unit, onAddProduct: () -> Unit = {}) {
     var rows by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var categories by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var search by remember { mutableStateOf("") }
@@ -93,6 +99,7 @@ fun ProductsScreen(onOpenProduct: (Int) -> Unit) {
         load(reset = true)
     }
 
+    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Spacer(Modifier.height(12.dp))
         SearchField(search, { search = it }, "Search products...")
@@ -196,20 +203,40 @@ fun ProductsScreen(onOpenProduct: (Int) -> Unit) {
             }
         }
     }
+    if (hasPerm("add_product")) {
+        FloatingActionButton(
+            onClick = onAddProduct,
+            containerColor = Blue,
+            contentColor = Color.White,
+            modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp)
+        ) {
+            Icon(Icons.Filled.Add, contentDescription = "Add product")
+        }
+    }
+    }
 }
 
 @Composable
-fun ProductDetailScreen(productId: Int) {
+fun ProductDetailScreen(
+    productId: Int,
+    onEdit: (Int) -> Unit = {},
+    onDeleted: () -> Unit = {}
+) {
     var data by remember { mutableStateOf<JSONObject?>(null) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var messageIsError by remember { mutableStateOf(false) }
+    var showDelete by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(false) }
+    var showStockAdjust by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     suspend fun load() {
         if (data == null) loading = true
         error = null
         try {
-            data = Api.get("products/$productId") as JSONObject
+            data = objOf(Api.get("products/$productId"), "product")
         } catch (e: Exception) {
             error = e.message ?: "Failed to load product."
         } finally {
@@ -218,6 +245,49 @@ fun ProductDetailScreen(productId: Int) {
     }
 
     LaunchedEffect(productId) { load() }
+
+    if (showDelete) {
+        ConfirmDialog(
+            title = "Delete product?",
+            message = "\"${data?.s("name") ?: "This product"}\" will be deleted. This cannot be undone.",
+            confirmLabel = "Delete",
+            busy = deleting,
+            onConfirm = {
+                deleting = true
+                scope.launch {
+                    try {
+                        Api.deleteRoute("products/$productId")
+                        showDelete = false
+                        onDeleted()
+                    } catch (e: Exception) {
+                        showDelete = false
+                        message = e.message ?: "Could not delete product."
+                        messageIsError = true
+                    } finally {
+                        deleting = false
+                    }
+                }
+            },
+            onDismiss = { showDelete = false }
+        )
+    }
+    if (showStockAdjust && data != null) {
+        StockAdjustDialog(
+            productId = productId,
+            variants = data!!.arr("variants"),
+            onDone = { msg ->
+                showStockAdjust = false
+                message = msg
+                messageIsError = false
+                scope.launch { load() }
+            },
+            onError = { msg ->
+                message = msg
+                messageIsError = true
+            },
+            onDismiss = { showStockAdjust = false }
+        )
+    }
 
     Refreshable(onRefresh = { load() }) {
         when {
@@ -230,6 +300,20 @@ fun ProductDetailScreen(productId: Int) {
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     item { Spacer(Modifier.height(4.dp)) }
+                    if (message != null) {
+                        item { MessageBanner(message, messageIsError) }
+                    }
+                    if (hasPerm("add_product")) {
+                        item {
+                            ActionRow(
+                                listOf(
+                                    Triple("Edit", false) { onEdit(productId) },
+                                    Triple("Stock Adjust", false) { showStockAdjust = true },
+                                    Triple("Delete", true) { showDelete = true }
+                                )
+                            )
+                        }
+                    }
                     item {
                         AppCard {
                             Column {
@@ -315,4 +399,86 @@ fun ProductDetailScreen(productId: Int) {
             }
         }
     }
+}
+
+@Composable
+fun StockAdjustDialog(
+    productId: Int,
+    variants: List<JSONObject>,
+    onDone: (String) -> Unit,
+    onError: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var variantId by remember { mutableStateOf(variants.firstOrNull()?.i("id")?.takeIf { it > 0 }) }
+    var qtyDelta by remember { mutableStateOf("") }
+    var reason by remember { mutableStateOf("") }
+    var saving by remember { mutableStateOf(false) }
+    var localError by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val options = variants.mapNotNull { v ->
+        val id = v.i("id")
+        if (id > 0) id to "${v.s("variant_name") ?: v.s("name") ?: "Variant"} (stock ${qty(v.d("stock"))})"
+        else null
+    }
+
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Stock adjust", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (options.isEmpty()) {
+                    Text("This product has no variants to adjust.", color = Grey)
+                } else {
+                    IdDropdown("Variant", options, variantId, { variantId = it }, allowNone = false)
+                    AmountField("Quantity change (+ add / - remove)", qtyDelta, { qtyDelta = it })
+                    FormField("Reason", reason, { reason = it })
+                }
+                if (localError != null) MessageBanner(localError, isError = true)
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val delta = parseAmount(qtyDelta)
+                    if (variantId == null) {
+                        localError = "Select a variant."
+                        return@Button
+                    }
+                    if (delta == 0.0) {
+                        localError = "Enter a quantity change, e.g. 5 or -2."
+                        return@Button
+                    }
+                    saving = true
+                    localError = null
+                    scope.launch {
+                        try {
+                            val body = JSONObject()
+                                .put("variant_id", variantId)
+                                .put("qty_delta", delta)
+                                .put("reason", reason.trim())
+                            Api.postRoute("products/$productId/stock-adjust", body)
+                            onDone("Stock adjusted by ${qty(delta)}.")
+                        } catch (e: Exception) {
+                            localError = e.message ?: "Stock adjust failed."
+                            onError(localError!!)
+                        } finally {
+                            saving = false
+                        }
+                    }
+                },
+                enabled = !saving && options.isNotEmpty()
+            ) {
+                if (saving) {
+                    CircularProgressIndicator(color = Color.White, modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(8.dp))
+                }
+                Text("Adjust Stock")
+            }
+        },
+        dismissButton = {
+            androidx.compose.material3.TextButton(onClick = onDismiss, enabled = !saving) {
+                Text("Cancel")
+            }
+        }
+    )
 }
