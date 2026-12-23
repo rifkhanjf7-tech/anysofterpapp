@@ -359,6 +359,13 @@ fun OrderDetailScreen(isPurchase: Boolean, orderId: Int, onDeleted: () -> Unit =
                     } else {
                         items(lineItems.size) { idx ->
                             val li = lineItems[idx]
+                            // Purchase items use unit_cost/total_cost names.
+                            val lineQty = li.d("quantity")
+                            val lineTotal = li.d("total_price").takeIf { it > 0 }
+                                ?: li.d("total_cost")
+                            val lineUnit = li.d("unit_price").takeIf { it > 0 }
+                                ?: li.d("unit_cost").takeIf { it > 0 }
+                                ?: if (lineQty > 0) lineTotal / lineQty else 0.0
                             AppCard {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f)) {
@@ -367,7 +374,7 @@ fun OrderDetailScreen(isPurchase: Boolean, orderId: Int, onDeleted: () -> Unit =
                                             .joinToString("  •  ")
                                         if (meta.isNotBlank()) Text(meta, color = Grey, fontSize = 12.sp)
                                         Text(
-                                            "${qty(li.d("quantity"))} x ${rs(li.d("unit_price"))}",
+                                            "${qty(lineQty)} x ${rs(lineUnit)}",
                                             color = Grey, fontSize = 13.sp
                                         )
                                         li.s("serial")?.let {
@@ -377,7 +384,7 @@ fun OrderDetailScreen(isPurchase: Boolean, orderId: Int, onDeleted: () -> Unit =
                                             Text("Warranty: $it", color = Grey, fontSize = 12.sp)
                                         }
                                     }
-                                    Text(rs(li.d("total_price")), fontWeight = FontWeight.Bold, color = Ink)
+                                    Text(rs(lineTotal), fontWeight = FontWeight.Bold, color = Ink)
                                 }
                             }
                         }
