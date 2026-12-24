@@ -63,7 +63,7 @@ fun QuotationsScreen(onOpen: (Int) -> Unit, onCreate: () -> Unit) {
         if (rows.isEmpty()) loading = true
         error = null
         try {
-            var route = "quotations?page=1&per_page=50"
+            var route = "quotations&page=1&per_page=50"
             if (search.isNotBlank()) route += "&search=" + enc(search.trim())
             rows = jsonListOf(Api.getRoute(route))
         } catch (e: Exception) {

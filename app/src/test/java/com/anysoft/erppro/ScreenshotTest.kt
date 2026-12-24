@@ -419,6 +419,17 @@ class ScreenshotTest {
     }
 
     @Test
+    fun supplierLedger() {
+        composeRule.setContent {
+            Shell("Supplier Details", "more", back = true) {
+                PersonDetailScreen(isSupplier = true, personId = 1, onBack = {})
+            }
+        }
+        waitText("PO-20261220-000123")
+        capture("22-supplier-ledger")
+    }
+
+    @Test
     fun saleDetailsAndInvoicePreview() {
         composeRule.setContent {
             Shell("Sale Details", "sales", back = true) {
@@ -634,6 +645,15 @@ class ScreenshotTest {
                 .put("items", JSONArray(products())).put("total", products().size)
             path.startsWith("products/") ->
                 productDetail(path.removePrefix("products/").toIntOrNull() ?: 1)
+            route == "suppliers/1" -> JSONObject()
+                .put("id", 1).put("name", "Anker Distribution Lanka")
+                .put("phone", "077 123 4567").put("opening_balance", 0.0)
+                .put("due", 1177925.0)
+                .put("ledger", JSONArray()
+                    .put(JSONObject().put("date", "2026-12-20 10:00:00")
+                        .put("type", "purchase").put("ref", "PO-20261220-000123")
+                        .put("purchase_id", 1).put("debit", 0.0)
+                        .put("credit", 1177925.0).put("balance", 1177925.0)))
             path.startsWith("reports/sales") -> JSONObject()
                 .put("total", 1177925.0).put("orders", 42).put("avg_order", 28045.83)
                 .put("by_day", JSONArray()

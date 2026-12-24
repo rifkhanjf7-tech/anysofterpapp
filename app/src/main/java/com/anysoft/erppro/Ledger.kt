@@ -63,6 +63,9 @@ fun PersonDetailScreen(
     var showEdit by remember { mutableStateOf(false) }
     var showDelete by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
+    var openSaleId by remember { mutableStateOf<Int?>(null) }
+    var openPurchaseId by remember { mutableStateOf<Int?>(null) }
+    var editPurchaseId by remember { mutableStateOf<Int?>(null) }
     val scope = rememberCoroutineScope()
 
     suspend fun load() {
@@ -78,6 +81,38 @@ fun PersonDetailScreen(
     }
 
     LaunchedEffect(personId) { load() }
+
+    // Ledger entry tap -> invoice detail (sale for customers,
+    // purchase for suppliers), back returns to the ledger.
+    editPurchaseId?.let { id ->
+        androidx.activity.compose.BackHandler { editPurchaseId = null }
+        PurchaseFormScreen(purchaseId = id, onSaved = { savedId ->
+            editPurchaseId = null
+            if (savedId != null) openPurchaseId = savedId
+            scope.launch { load() }
+        })
+        return
+    }
+    openPurchaseId?.let { id ->
+        androidx.activity.compose.BackHandler { openPurchaseId = null }
+        PurchaseDetailScreen(
+            purchaseId = id,
+            onEdit = { editPurchaseId = it },
+            onDeleted = {
+                openPurchaseId = null
+                scope.launch { load() }
+            }
+        )
+        return
+    }
+    openSaleId?.let { id ->
+        androidx.activity.compose.BackHandler { openSaleId = null }
+        OrderDetailScreen(isPurchase = false, orderId = id, onDeleted = {
+            openSaleId = null
+            scope.launch { load() }
+        })
+        return
+    }
 
     if (showPayment && data != null) {
         PersonPaymentDialog(
@@ -254,7 +289,13 @@ fun PersonDetailScreen(
                         val reversed = ledger.reversed()
                         items(reversed.size) { idx ->
                             val entry = reversed[idx]
-                            LedgerRow(entry, isSupplier)
+                            LedgerRow(entry, isSupplier) { saleId, purchaseId ->
+                                if (isSupplier) {
+                                    if (purchaseId != null) openPurchaseId = purchaseId
+                                } else if (saleId != null) {
+                                    openSaleId = saleId
+                                }
+                            }
                         }
                     }
                     item { Spacer(Modifier.height(16.dp)) }
@@ -282,7 +323,11 @@ private fun HeaderStat(label: String, value: String, modifier: Modifier) {
 }
 
 @Composable
-private fun LedgerRow(entry: JSONObject, isSupplier: Boolean) {
+private fun LedgerRow(
+    entry: JSONObject,
+    isSupplier: Boolean,
+    onOpenInvoice: (saleId: Int?, purchaseId: Int?) -> Unit = { _, _ -> }
+) {
     val type = entry.s("type") ?: ""
     val debit = entry.d("debit")
     val credit = entry.d("credit")
@@ -297,43 +342,63 @@ private fun LedgerRow(entry: JSONObject, isSupplier: Boolean) {
         "return" -> "Return ${entry.s("ref") ?: ""}"
         else -> entry.s("ref") ?: type.replaceFirstChar { it.uppercase() }
     }
-    AppCard {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier.size(40.dp).clip(RoundedCornerShape(12.dp))
-                    .background(if (isMoneyIn) GreenLight else BlueLight),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    if (type == "payment") Icons.Filled.AccountBalanceWallet
-                    else Icons.Filled.ReceiptLong,
-                    contentDescription = null,
-                    tint = if (isMoneyIn) Green else Blue,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
+    val saleId = entry.i("invoice_id").takeIf { it > 0 }
+    val purchaseId = entry.i("purchase_id").takeIf { it > 0 }
+    val tappable = if (isSupplier) purchaseId != null else saleId != null
+    AppCard(onClick = if (tappable) {
+        { onOpenInvoice(saleId, purchaseId) }
+    } else null) {
+        Column {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier.size(40.dp).clip(RoundedCornerShape(12.dp))
+                        .background(if (isMoneyIn) GreenLight else BlueLight),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        if (type == "payment") Icons.Filled.AccountBalanceWallet
+                        else Icons.Filled.ReceiptLong,
+                        contentDescription = null,
+                        tint = if (isMoneyIn) Green else Blue,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                // Full invoice / PO number: wraps to 2 lines, never truncated.
                 Text(
                     title, fontWeight = FontWeight.SemiBold, color = Ink,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                    fontSize = 15.sp, lineHeight = 19.sp, maxLines = 2,
+                    modifier = Modifier.weight(1f)
                 )
-                Text(
-                    entry.s("date")?.let { prettyDateTime(it) } ?: "-",
-                    color = Grey, fontSize = 12.sp
-                )
-                entry.s("status")?.let { StatusBadge(it) }
+                if (tappable) {
+                    Text(
+                        "›", color = Grey, fontSize = 22.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
             }
-            Column(horizontalAlignment = Alignment.End) {
-                Text(
-                    (if (isMoneyIn) "-" else "+") + rs(amount),
-                    fontWeight = FontWeight.Bold,
-                    color = if (isMoneyIn) Green else Ink
-                )
-                Text(
-                    "Balance ${rs(balance)}",
-                    color = if (balance > 0) Red else Grey, fontSize = 12.sp
-                )
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        entry.s("date")?.let { prettyDateTime(it) } ?: "-",
+                        color = Grey, fontSize = 12.sp, maxLines = 1, softWrap = false
+                    )
+                    entry.s("status")?.let { StatusBadge(it) }
+                }
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(
+                        (if (isMoneyIn) "-" else "+") + rs(amount),
+                        fontWeight = FontWeight.Bold, fontSize = 14.sp,
+                        color = if (isMoneyIn) Green else Ink,
+                        maxLines = 1, softWrap = false
+                    )
+                    Text(
+                        "Balance ${rs(balance)}",
+                        color = if (balance > 0) Red else Grey, fontSize = 12.sp,
+                        maxLines = 1, softWrap = false
+                    )
+                }
             }
         }
     }
