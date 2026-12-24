@@ -35,6 +35,7 @@ import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -247,7 +248,7 @@ class ScreenshotTest {
         composeRule.onNodeWithTag("quick-name").performTextInput("USB-C Cable 1m Braided")
         composeRule.onNodeWithTag("quick-price").performTextInput("850")
         composeRule.onNodeWithTag("quick-cost").performTextInput("500")
-        composeRule.onNodeWithText("Save product & add to cart").performClick()
+        composeRule.onNodeWithText("Save product & add to cart").performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 10_000) { added.isNotEmpty() }
         check(added[0].productId == 99 && !added[0].isCustom) {
             "quick product not added: $added"
@@ -260,7 +261,7 @@ class ScreenshotTest {
         composeRule.onNodeWithTag("quick-amount").performTextInput("1500")
         composeRule.waitForIdle()
         capture("13-pos-quick-sale-dialog")
-        composeRule.onNodeWithText("Add to cart").performClick()
+        composeRule.onNodeWithText("Add to cart").performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 10_000) { added.size == 2 }
         check(
             added[1].isCustom &&

@@ -206,7 +206,7 @@ fun QuickAddContent(
     }
 
     Column(
-                Modifier.fillMaxWidth().heightIn(max = 540.dp)
+                Modifier.fillMaxWidth().heightIn(max = 640.dp)
                     .verticalScroll(rememberScrollState())
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -259,13 +259,13 @@ fun QuickAddContent(
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Box(Modifier.weight(1f)) {
                             AmountField(
-                                "Selling price (Rs.) *", price, { price = it },
+                                "Selling price *", price, { price = it },
                                 modifier = Modifier.testTag("quick-price")
                             )
                         }
                         Box(Modifier.weight(1f)) {
                             AmountField(
-                                "Cost (Rs.)", cost, { cost = it },
+                                "Cost price", cost, { cost = it },
                                 modifier = Modifier.testTag("quick-cost")
                             )
                         }
@@ -292,7 +292,7 @@ fun QuickAddContent(
                                 rowOptions.forEach { (id, label) ->
                                     val selected = categoryId == id
                                     Box(
-                                        Modifier.weight(1f).height(38.dp)
+                                        Modifier.weight(1f).height(34.dp)
                                             .background(
                                                 if (selected) Blue else BlueLight,
                                                 RoundedCornerShape(19.dp)
