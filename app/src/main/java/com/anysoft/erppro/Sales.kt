@@ -403,8 +403,9 @@ fun OrderDetailScreen(isPurchase: Boolean, orderId: Int, onDeleted: () -> Unit =
                         }
                     }
                     val lineItems = o.arr("items")
-                    item { SectionTitle("Items (${lineItems.size})") }
-                    if (lineItems.isEmpty()) {
+                    val customItems = if (isPurchase) emptyList() else o.arr("custom_items")
+                    item { SectionTitle("Items (${lineItems.size + customItems.size})") }
+                    if (lineItems.isEmpty() && customItems.isEmpty()) {
                         item { AppCard { EmptyBox("No rows") } }
                     } else {
                         items(lineItems.size) { idx ->
@@ -455,6 +456,36 @@ fun OrderDetailScreen(isPurchase: Boolean, orderId: Int, onDeleted: () -> Unit =
                             }
                         }
                     }
+                    if (customItems.isNotEmpty()) {
+                        items(customItems.size) { idx ->
+                            val li = customItems[idx]
+                            val lineQty = li.d("quantity").takeIf { it > 0 }
+                                ?: li.d("qty").takeIf { it > 0 } ?: 1.0
+                            val lineUnit = li.d("unit_price").takeIf { it > 0 } ?: li.d("price")
+                            val lineTotal = li.d("total_price").takeIf { it > 0 }
+                                ?: li.d("total").takeIf { it > 0 } ?: (lineQty * lineUnit)
+                            AppCard {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            li.s("description") ?: li.s("name") ?: "-",
+                                            fontWeight = FontWeight.SemiBold, color = Ink
+                                        )
+                                        Text(
+                                            "Quick sale item", color = Blue, fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1, softWrap = false
+                                        )
+                                        Text(
+                                            "${qty(lineQty)} x ${rs(lineUnit)}",
+                                            color = Grey, fontSize = 13.sp
+                                        )
+                                    }
+                                    Text(rs(lineTotal), fontWeight = FontWeight.Bold, color = Ink)
+                                }
+                            }
+                        }
+                    }
                     item {
                         AppCard {
                             Column {
@@ -466,6 +497,18 @@ fun OrderDetailScreen(isPurchase: Boolean, orderId: Int, onDeleted: () -> Unit =
                                 if (disc > 0) KeyValue("Discount", "-${rs(disc)}", Red)
                                 if (o.d("tax_amount") > 0) {
                                     KeyValue("Tax", "+${rs(o.d("tax_amount"))}")
+                                }
+                                if (!isPurchase) {
+                                    o.arr("extra_charges").forEach { li ->
+                                        val amount = li.d("amount")
+                                        if (amount != 0.0) {
+                                            KeyValue(
+                                                li.s("description") ?: li.s("name")
+                                                    ?: "Extra charge",
+                                                (if (amount >= 0) "+" else "") + rs(amount)
+                                            )
+                                        }
+                                    }
                                 }
                                 KeyValue("Grand total", rs(o.d("grand_total")), Ink, bold = true)
                                 KeyValue("Paid", rs(o.d("paid_amount")), Green)

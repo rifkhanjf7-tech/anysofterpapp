@@ -98,3 +98,18 @@ artifact.
   products (regenerate + scan-to-fill), barcode mirrors SKU with a Code128
   preview, duplicate check via `products/check-sku`, SKU + Barcode shown in
   product list and detail
+
+## v2.1
+
+- **POS Quick Add** — "Quick Add" chip by the category row opens a dialog
+  with two tabs: *Quick Add Product* (name, selling price, cost, stock,
+  optional category; SKU auto via `products/generate-sku`; saved through
+  `products` POST and added to the cart immediately) and *Quick Sale Item*
+  (description, qty, unit price; a custom cart line, no product created).
+- **Extra charges** — cart Options has an extra-charges editor (Delivery /
+  Service presets plus free description + amount rows); charges show in the
+  cart and payment totals and are added to the grand total after discount
+  and tax.
+- Checkout and hold/resume send `custom_items[] {description, qty,
+  unit_price}` and `extra_charges[] {description, amount}`; sale detail,
+  invoice preview/print and the WhatsApp invoice show both.

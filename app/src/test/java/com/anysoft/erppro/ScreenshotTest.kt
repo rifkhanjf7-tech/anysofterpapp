@@ -32,7 +32,9 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -77,7 +79,7 @@ class ScreenshotTest {
             .put("store_name", "Anysoft Technologies, Mawanella")
             .put("permissions", JSONArray())
             .toString()
-        Api.fakeHandler = { _, path -> fakeResponse(path) }
+        Api.fakeHandler = { method, path -> fakeResponse(path, method) }
         File("build/outputs/roborazzi").mkdirs()
     }
 
@@ -184,6 +186,16 @@ class ScreenshotTest {
             .performClick()
         waitText("Serial / IMEI")
         capture("02-pos-cart-expanded")
+        // Options -> add a Delivery extra charge; totals include it
+        composeRule.onNodeWithText("Options").performClick()
+        waitText("Extra charges")
+        composeRule.onNodeWithText("Delivery").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("extra-amount-0").performTextInput("500")
+        waitText("47,000")
+        capture("14-pos-extra-charges")
+        composeRule.onNodeWithText("Options").performClick()
+        composeRule.waitForIdle()
         // Collapse the cart sheet -> bar with count + total + Payment
         composeRule.onNodeWithText("Cart").performClick()
         composeRule.waitForIdle()
@@ -196,6 +208,37 @@ class ScreenshotTest {
         composeRule.onNodeWithText("Add payment", substring = true).performClick()
         composeRule.waitForIdle()
         capture("04-pos-payment-split")
+    }
+
+    @Test
+    fun posQuickAddDialogs() {
+        composeRule.setContent {
+            Shell(null, "pos") { PosScreen() }
+        }
+        waitText("Anker 737 Power Bank")
+        composeRule.onNodeWithText("Quick Add").performClick()
+        waitText("Quick Add Product")
+        waitText("SKU:")
+        capture("12-pos-quick-add-dialog", dialog = true)
+        // Save a quick product -> lands in the cart
+        composeRule.onNodeWithTag("quick-name").performTextInput("USB-C Cable 1m Braided")
+        composeRule.onNodeWithTag("quick-price").performTextInput("850")
+        composeRule.onNodeWithTag("quick-cost").performTextInput("500")
+        composeRule.onNodeWithText("Save product & add to cart").performClick()
+        waitText("Added USB-C Cable 1m Braided (new product)")
+        // Quick Sale tab: custom line, no product created
+        composeRule.onNodeWithText("Quick Add").performClick()
+        waitText("Quick Add Product")
+        composeRule.onNodeWithText("Quick Sale").performClick()
+        waitText("Quick Sale Item")
+        composeRule.onNodeWithTag("quick-desc")
+            .performTextInput("Screen protector fitting service")
+        composeRule.onNodeWithTag("quick-amount").performTextInput("1500")
+        composeRule.waitForIdle()
+        capture("13-pos-quick-sale-dialog", dialog = true)
+        composeRule.onNodeWithText("Add to cart").performClick()
+        waitText("Quick sale item")
+        capture("15-pos-custom-item-cart")
     }
 
     @Test
@@ -308,8 +351,20 @@ class ScreenshotTest {
         .put("customer_name", "Walking Customer").put("customer_phone", "077 123 4567")
         .put("salesman", "admin").put("order_source", "pos")
         .put("delivery_status", "pending").put("status", "paid")
-        .put("subtotal", 51000.0).put("discount", 1000.0).put("tax_amount", 0.0)
-        .put("grand_total", 50000.0).put("paid_amount", 50000.0).put("balance_due", 0.0)
+        .put("subtotal", 52500.0).put("discount", 1000.0).put("tax_amount", 0.0)
+        .put("grand_total", 52000.0).put("paid_amount", 52000.0).put("balance_due", 0.0)
+        .put(
+            "custom_items", JSONArray().put(
+                JSONObject()
+                    .put("description", "Screen protector fitting service")
+                    .put("qty", 1).put("unit_price", 1500.0)
+            )
+        )
+        .put(
+            "extra_charges", JSONArray().put(
+                JSONObject().put("description", "Delivery").put("amount", 500.0)
+            )
+        )
         .put(
             "store", JSONObject()
                 .put("store_name", "Anysoft Technologies")
@@ -335,7 +390,7 @@ class ScreenshotTest {
                 .put(JSONObject().put("method", 1).put("method_name", "Cash").put("amount", 30000.0))
                 .put(
                     JSONObject().put("method", 2).put("method_name", "Card")
-                        .put("amount", 20000.0).put("bank_name", "HNB")
+                        .put("amount", 22000.0).put("bank_name", "HNB")
                 )
         )
 
@@ -357,7 +412,7 @@ class ScreenshotTest {
         )
         .put("payments", JSONArray()).put("returns", JSONArray())
 
-    private fun fakeResponse(path: String): Any? {
+    private fun fakeResponse(path: String, method: String = "GET"): Any? {
         val route = path.substringAfter("route=", path).substringBefore("&")
         return when {
             path == "dashboard" -> JSONObject()
@@ -400,6 +455,17 @@ class ScreenshotTest {
                 .put(JSONObject().put("id", 1).put("name", "Piece"))
             route == "products/generate-sku" -> JSONObject().put("sku", "890123456789")
             route == "products/check-sku" -> JSONObject().put("exists", false)
+            route == "products" && method == "POST" -> JSONObject()
+                .put("id", 99).put("name", "USB-C Cable 1m Braided")
+                .put("sku", "890123456789").put("price", 850.0).put("stock", 1)
+                .put(
+                    "variants", JSONArray().put(
+                        JSONObject()
+                            .put("id", 990).put("variant_name", "Default")
+                            .put("sku", "890123456789").put("price", 850.0)
+                            .put("stock", 1)
+                    )
+                )
             route == "pos/config" -> JSONObject()
                 .put("tax_enabled", false).put("tax_name", "VAT").put("tax_percent", 0)
             route == "pos/salesmen" -> JSONArray()

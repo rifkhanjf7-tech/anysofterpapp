@@ -109,7 +109,8 @@ fun invoiceWhatsAppText(sale: JSONObject): String {
     val customer = sale.optJSONObject("customer")?.s("name") ?: sale.s("customer_name")
     if (!customer.isNullOrBlank()) sb.append("Customer: $customer\n")
     val items = sale.arr("items")
-    if (items.isNotEmpty()) {
+    val customItems = sale.arr("custom_items")
+    if (items.isNotEmpty() || customItems.isNotEmpty()) {
         sb.append("------------------------\n")
         items.forEach { li ->
             val q = li.d("quantity").takeIf { it > 0 } ?: li.d("qty")
@@ -117,11 +118,25 @@ fun invoiceWhatsAppText(sale: JSONObject): String {
             sb.append("• ${li.s("product_name") ?: li.s("name") ?: "-"} x${qty(q)} @ ${rs(li.d("unit_price"))} = ${rs(total)}\n")
             (li.s("serial") ?: li.s("imei_serial"))?.let { sb.append("  S/N: $it\n") }
         }
+        customItems.forEach { li ->
+            val q = li.d("quantity").takeIf { it > 0 } ?: li.d("qty").takeIf { it > 0 } ?: 1.0
+            val unit = li.d("unit_price").takeIf { it > 0 } ?: li.d("price")
+            val total = li.d("total_price").takeIf { it > 0 } ?: li.d("total")
+                .takeIf { it > 0 } ?: (q * unit)
+            sb.append("• ${li.s("description") ?: li.s("name") ?: "-"} x${qty(q)} @ ${rs(unit)} = ${rs(total)}\n")
+        }
         sb.append("------------------------\n")
     }
     if (sale.d("subtotal") > 0) sb.append("Subtotal: ${rs(sale.d("subtotal"))}\n")
     if (sale.d("discount") > 0) sb.append("Discount: -${rs(sale.d("discount"))}\n")
     if (sale.d("tax_amount") > 0) sb.append("Tax: +${rs(sale.d("tax_amount"))}\n")
+    sale.arr("extra_charges").forEach { li ->
+        val amount = li.d("amount")
+        if (amount != 0.0) {
+            val sign = if (amount >= 0) "+" else "-"
+            sb.append("${li.s("description") ?: li.s("name") ?: "Extra charge"}: $sign${rs(kotlin.math.abs(amount))}\n")
+        }
+    }
     val total = sale.d("grand_total").takeIf { it > 0 } ?: sale.d("total")
     sb.append("*Net Total: ${rs(total)}*\n")
     val paid = sale.d("paid").takeIf { sale.has("paid") } ?: sale.d("paid_amount")

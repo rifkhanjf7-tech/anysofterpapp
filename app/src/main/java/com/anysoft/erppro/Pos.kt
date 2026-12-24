@@ -121,6 +121,9 @@ fun PosScreen() {
     var message by remember { mutableStateOf<String?>(null) }
     var messageIsError by remember { mutableStateOf(false) }
     val cart = remember { mutableStateListOf<CartItem>() }
+    val extraCharges = remember { mutableStateListOf<ExtraCharge>() }
+    var nextChargeId by remember { mutableStateOf(1L) }
+    var showQuickAdd by remember { mutableStateOf(false) }
     var customerId by remember { mutableStateOf<Int?>(null) }
     var customerName by remember { mutableStateOf("Walk-in Customer") }
     var customerPhone by remember { mutableStateOf<String?>(null) }
@@ -173,7 +176,11 @@ fun PosScreen() {
     val taxName = posConfig?.s("tax_name") ?: "Tax"
     val taxableBase = (afterItemDiscounts - orderDisc).coerceAtLeast(0.0)
     val taxAmount = if (applyTax && taxEnabledInConfig) taxableBase * taxPercent / 100.0 else 0.0
-    val total = taxableBase + taxAmount
+    // Extra charges (delivery/service/...) sit on top of the discounted,
+    // taxed item total; they are not discounted or taxed themselves.
+    val activeCharges = extraCharges.filter { it.isActive }
+    val extraChargesTotal = activeCharges.sumOf { it.amountValue }
+    val total = taxableBase + taxAmount + extraChargesTotal
     val paidTotal = payments.filter { it.method != 6 }.sumOf { parseAmount(it.amount) }
     val creditTotal = payments.filter { it.method == 6 }.sumOf { parseAmount(it.amount) }
     val remaining = (total - paidTotal - creditTotal).coerceAtLeast(0.0)
@@ -331,6 +338,7 @@ fun PosScreen() {
 
     fun newSale() {
         cart.clear()
+        extraCharges.clear()
         customerId = null
         customerName = "Walk-in Customer"
         customerPhone = null
@@ -387,8 +395,15 @@ fun PosScreen() {
                 return
             }
         }
+        val badCharge = extraCharges.firstOrNull {
+            it.amountValue != 0.0 && it.description.isBlank()
+        }
+        if (badCharge != null) {
+            checkoutError = "Enter a description for each extra charge, or remove the row."
+            return
+        }
         val itemsJson = JSONArray()
-        cart.forEach { item ->
+        cart.filter { !it.isCustom }.forEach { item ->
             val o = JSONObject()
                 .put("product_id", item.productId)
                 .put("qty", item.qty)
@@ -405,6 +420,23 @@ fun PosScreen() {
                 o.put("serials", JSONArray(item.serials))
             }
             itemsJson.put(o)
+        }
+        val customItemsJson = JSONArray()
+        cart.filter { it.isCustom }.forEach { item ->
+            customItemsJson.put(
+                JSONObject()
+                    .put("description", item.productName)
+                    .put("qty", item.qty)
+                    .put("unit_price", item.unitPrice)
+            )
+        }
+        val extraChargesJson = JSONArray()
+        activeCharges.forEach { charge ->
+            extraChargesJson.put(
+                JSONObject()
+                    .put("description", charge.description.trim())
+                    .put("amount", charge.amountValue)
+            )
         }
         val paymentsJson = JSONArray()
         activeRows.forEach { row ->
@@ -424,6 +456,8 @@ fun PosScreen() {
         val body = JSONObject()
             .put("idempotency_key", idempotencyKey)
             .put("items", itemsJson)
+            .put("custom_items", customItemsJson)
+            .put("extra_charges", extraChargesJson)
             .put("discount", orderDisc)
             .put("discount_type", billDiscountType)
             .put("discount_value", parseAmount(orderDiscount))
@@ -442,6 +476,7 @@ fun PosScreen() {
         if (note.isNotBlank()) body.put("note", note.trim())
 
         val cartSnapshot = cart.toList()
+        val chargesSnapshot = activeCharges.map { it.description.trim() to it.amountValue }
         val totalSnapshot = total
         val customerSnapshot = customerName
         val subtotalSnapshot = subtotal
@@ -467,6 +502,7 @@ fun PosScreen() {
                 if (raw is JSONObject && raw !== resp) {
                     listOf(
                         "store", "customer", "salesman", "items", "payments",
+                        "custom_items", "extra_charges",
                         "invoice_no", "created_at", "subtotal", "discount",
                         "tax_amount", "grand_total", "paid_amount",
                         "balance_due", "change_amount", "payment_method_name"
@@ -496,9 +532,13 @@ fun PosScreen() {
                     fallbackTotal = totalSnapshot,
                     fallbackPaid = paidSnapshot,
                     fallbackDue = dueSnapshot,
-                    fallbackChange = changeSnapshot
+                    fallbackChange = changeSnapshot,
+                    fallbackExtraCharges = chargesSnapshot.map {
+                        ReceiptExtraCharge(it.first, it.second)
+                    }
                 )
                 cart.clear()
+                extraCharges.clear()
                 payments.clear()
                 payments.add(PaymentRow(id = nextPaymentId++, method = 1, chequeDate = todayIso()))
                 orderDiscount = ""
@@ -521,11 +561,15 @@ fun PosScreen() {
 
     fun holdBill() {
         if (cart.isEmpty() || holding) return
+        if (extraCharges.any { it.amountValue != 0.0 && it.description.isBlank() }) {
+            showMsg("Enter a description for each extra charge, or remove the row.", true)
+            return
+        }
         holding = true
         scope.launch {
             try {
                 val itemsJson = JSONArray()
-                cart.forEach { item ->
+                cart.filter { !it.isCustom }.forEach { item ->
                     val o = JSONObject()
                         .put("variant_id", item.variantId ?: JSONObject.NULL)
                         .put("qty", item.qty)
@@ -536,8 +580,27 @@ fun PosScreen() {
                     if (item.serials.isNotEmpty()) o.put("serials", JSONArray(item.serials))
                     itemsJson.put(o)
                 }
+                val customItemsJson = JSONArray()
+                cart.filter { it.isCustom }.forEach { item ->
+                    customItemsJson.put(
+                        JSONObject()
+                            .put("description", item.productName)
+                            .put("qty", item.qty)
+                            .put("unit_price", item.unitPrice)
+                    )
+                }
+                val extraChargesJson = JSONArray()
+                extraCharges.filter { it.isActive }.forEach { charge ->
+                    extraChargesJson.put(
+                        JSONObject()
+                            .put("description", charge.description.trim())
+                            .put("amount", charge.amountValue)
+                    )
+                }
                 val body = JSONObject()
                     .put("items", itemsJson)
+                    .put("custom_items", customItemsJson)
+                    .put("extra_charges", extraChargesJson)
                     .put("discount_type", billDiscountType)
                     .put("discount_value", parseAmount(orderDiscount))
                     .put("apply_tax", applyTax && taxEnabledInConfig)
@@ -554,6 +617,7 @@ fun PosScreen() {
                 val resp = objOf(Api.postRoute("pos/drafts", body), "draft")
                 val ref = resp.s("hold_ref") ?: "held bill"
                 cart.clear()
+                extraCharges.clear()
                 customerId = null
                 customerName = "Walk-in Customer"
                 customerPhone = null
@@ -594,6 +658,31 @@ fun PosScreen() {
                     discountValue = li.d("discount_value"),
                     serialIds = li.intArr("serial_ids"),
                     serials = li.strArr("serials")
+                )
+            )
+        }
+        draft.arr("custom_items").forEach { li ->
+            cart.add(
+                CartItem(
+                    productId = 0,
+                    variantId = null,
+                    productName = li.s("description") ?: li.s("name") ?: "-",
+                    variantName = null,
+                    sku = null,
+                    qty = li.d("qty").takeIf { it > 0 } ?: li.d("quantity").takeIf { it > 0 } ?: 1.0,
+                    unitPrice = li.d("unit_price").takeIf { it > 0 } ?: li.d("price"),
+                    isCustom = true,
+                    customId = System.nanoTime()
+                )
+            )
+        }
+        extraCharges.clear()
+        draft.arr("extra_charges").forEach { li ->
+            extraCharges.add(
+                ExtraCharge(
+                    id = nextChargeId++,
+                    description = li.s("description") ?: li.s("name") ?: "",
+                    amount = fmtInput(li.d("amount"))
                 )
             )
         }
@@ -675,6 +764,21 @@ fun PosScreen() {
         )
     }
 
+    if (showQuickAdd) {
+        QuickAddDialog(
+            categories = categories.mapNotNull { cat ->
+                cat.i("id").takeIf { it > 0 }?.let { it to (cat.s("name") ?: "-") }
+            },
+            onAddToCart = { item, msg ->
+                cart.addCartItem(item)
+                cartExpanded = true
+                showQuickAdd = false
+                showMsg(msg, false)
+                if (!item.isCustom) scope.launch { loadProducts() }
+            },
+            onDismiss = { showQuickAdd = false }
+        )
+    }
     if (showHeld) {
         HeldBillsDialog(
             onResume = { draft -> resumeDraft(draft) },
@@ -789,6 +893,22 @@ fun PosScreen() {
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     FilterChip(
+                        selected = true,
+                        onClick = { showQuickAdd = true },
+                        label = { Text("Quick Add", maxLines = 1, softWrap = false) },
+                        leadingIcon = {
+                            Icon(
+                                Icons.Filled.Add, contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = Blue, selectedLabelColor = Color.White,
+                            selectedLeadingIconColor = Color.White,
+                            containerColor = Color.White
+                        )
+                    )
+                    FilterChip(
                         selected = categoryId == null,
                         onClick = { categoryId = null },
                         label = { Text("All", maxLines = 1, softWrap = false) },
@@ -822,6 +942,11 @@ fun PosScreen() {
                 }
             } else {
                 Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                    TextButton(onClick = { showQuickAdd = true }) {
+                        Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(17.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text("Quick Add", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                    }
                     TextButton(onClick = { showHeld = true }) {
                         Icon(Icons.Filled.History, contentDescription = null, modifier = Modifier.size(17.dp))
                         Spacer(Modifier.width(5.dp))
@@ -942,7 +1067,7 @@ fun PosScreen() {
                         tint = Blue, modifier = Modifier.size(24.dp)
                     )
                     if (cartExpanded && cart.isNotEmpty()) {
-                        TextButton(onClick = { cart.clear() }) {
+                        TextButton(onClick = { cart.clear(); extraCharges.clear() }) {
                             Text("Clear", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                         }
                     }
@@ -957,13 +1082,16 @@ fun PosScreen() {
                 if (cartExpanded) {
                 if (cart.isEmpty()) {
                     Text(
-                        "Cart is empty — tap a product or scan a barcode.",
+                        "Cart is empty — tap a product, scan a barcode, or use Quick Add.",
                         color = Grey, fontSize = 13.sp,
                         modifier = Modifier.padding(vertical = 8.dp)
                     )
                 } else {
                     LazyColumn(
-                        Modifier.fillMaxWidth().heightIn(max = (LocalConfiguration.current.screenHeightDp * 0.45f).dp),
+                        Modifier.fillMaxWidth().heightIn(
+                            max = if (showOptions) 150.dp
+                            else (LocalConfiguration.current.screenHeightDp * 0.45f).dp
+                        ),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         items(cart.size) { idx ->
@@ -981,10 +1109,24 @@ fun PosScreen() {
                 }
                 if (showOptions) {
                     Column(
-                        Modifier.fillMaxWidth().heightIn(max = 300.dp).verticalScroll(rememberScrollState()),
+                        Modifier.fillMaxWidth().heightIn(max = 250.dp).verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Spacer(Modifier.height(4.dp))
+                        ExtraChargesEditor(
+                            charges = extraCharges,
+                            onAdd = { preset ->
+                                extraCharges.add(
+                                    ExtraCharge(id = nextChargeId++, description = preset)
+                                )
+                            },
+                            onUpdate = { idx, charge ->
+                                if (idx in extraCharges.indices) extraCharges[idx] = charge
+                            },
+                            onRemove = { idx ->
+                                if (idx in extraCharges.indices) extraCharges.removeAt(idx)
+                            }
+                        )
                         if (customerId == null) {
                             Text("Walking customer (optional)", fontWeight = FontWeight.SemiBold, color = Ink, fontSize = 14.sp)
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1033,6 +1175,12 @@ fun PosScreen() {
                 if (itemDiscounts > 0) KeyValue("Item discounts", "-${rs(itemDiscounts)}", Red)
                 if (orderDisc > 0) KeyValue("Bill discount", "-${rs(orderDisc)}", Red)
                 if (taxAmount > 0) KeyValue("$taxName ${qty(taxPercent)}%", "+${rs(taxAmount)}")
+                activeCharges.forEach { charge ->
+                    KeyValue(
+                        charge.description.trim(),
+                        (if (charge.amountValue >= 0) "+" else "") + rs(charge.amountValue)
+                    )
+                }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Grand Total", fontWeight = FontWeight.ExtraBold, color = Ink, fontSize = 17.sp, maxLines = 1, softWrap = false, modifier = Modifier.weight(1f))
@@ -1082,6 +1230,12 @@ fun PosScreen() {
                     if (itemDiscounts > 0) KeyValue("Item discounts", "-${rs(itemDiscounts)}", Red)
                     if (orderDisc > 0) KeyValue("Bill discount", "-${rs(orderDisc)}", Red)
                     if (taxAmount > 0) KeyValue("$taxName ${qty(taxPercent)}%", "+${rs(taxAmount)}")
+                    activeCharges.forEach { charge ->
+                        KeyValue(
+                            charge.description.trim(),
+                            (if (charge.amountValue >= 0) "+" else "") + rs(charge.amountValue)
+                        )
+                    }
                     if (customerId == null && walkingName.isNotBlank()) {
                         KeyValue("Walking", walkingName + if (walkingPhone.isNotBlank()) " • $walkingPhone" else "")
                     }
@@ -1334,6 +1488,7 @@ fun CartLine(
 ) {
     var showEdit by remember { mutableStateOf(false) }
     if (showEdit) {
+        var description by remember { mutableStateOf(item.productName) }
         var price by remember { mutableStateOf(fmtInput(item.unitPrice)) }
         var discType by remember { mutableStateOf(item.discountType) }
         var discValue by remember { mutableStateOf(fmtInput(item.discountValue)) }
@@ -1344,7 +1499,12 @@ fun CartLine(
             title = { Text(item.displayName, fontWeight = FontWeight.Bold) },
             text = {
                 Column {
+                    if (item.isCustom) {
+                        FormField("Description", description, { description = it })
+                        Spacer(Modifier.height(10.dp))
+                    }
                     AmountField("Unit price (Rs.)", price, { price = it })
+                    if (!item.isCustom) {
                     Spacer(Modifier.height(10.dp))
                     DiscountInput(
                         label = "Item discount",
@@ -1360,15 +1520,19 @@ fun CartLine(
                             color = Grey, fontSize = 13.sp
                         )
                     }
+                    }
                 }
             },
             confirmButton = {
                 Button(onClick = {
                     onUpdate(
                         item.copy(
+                            productName = if (item.isCustom) {
+                                description.trim().ifBlank { item.productName }
+                            } else item.productName,
                             unitPrice = parseAmount(price),
-                            discountType = discType,
-                            discountValue = parseAmount(discValue)
+                            discountType = if (item.isCustom) "amount" else discType,
+                            discountValue = if (item.isCustom) 0.0 else parseAmount(discValue)
                         )
                     )
                     showEdit = false
@@ -1388,6 +1552,12 @@ fun CartLine(
                 fontSize = 14.sp, lineHeight = 18.sp, maxLines = 2,
                 overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth()
             )
+            if (item.isCustom) {
+                Text(
+                    "Quick sale item", color = Blue, fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false
+                )
+            }
             if (item.discountAmount > 0) {
                 Text(
                     if (item.discountType == "percent")
@@ -1448,6 +1618,12 @@ fun CartLine(
                         item.displayName, fontWeight = FontWeight.SemiBold, color = Ink,
                         maxLines = 2, overflow = TextOverflow.Ellipsis
                     )
+                    if (item.isCustom) {
+                        Text(
+                            "Quick sale item", color = Blue, fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false
+                        )
+                    }
                     Text(
                         "${rs(item.unitPrice)} each" + when {
                             item.discountAmount <= 0 -> ""

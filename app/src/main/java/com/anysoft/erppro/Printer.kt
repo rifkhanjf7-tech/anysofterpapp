@@ -40,6 +40,12 @@ data class ReceiptItem(
         }
 }
 
+/** Extra charge on an invoice (delivery, service, ...). */
+data class ReceiptExtraCharge(
+    val description: String,
+    val amount: Double
+)
+
 data class ReceiptPayment(
     /** Raw method from the API: "1".."6" or "cash"/"card"/"bank"/"cheque"/"credit". */
     val method: String? = null,
@@ -105,7 +111,8 @@ data class Receipt(
     // Totals / payments (API contract).
     val tax: Double = 0.0,
     val payments: List<ReceiptPayment> = emptyList(),
-    val paymentMethodName: String? = null
+    val paymentMethodName: String? = null,
+    val extraCharges: List<ReceiptExtraCharge> = emptyList()
 ) {
     companion object {
         const val DEFAULT_STORE_NAME = "Anysoft Technologies"
@@ -140,7 +147,8 @@ fun receiptFromInvoiceJson(
     fallbackTotal: Double? = null,
     fallbackPaid: Double? = null,
     fallbackDue: Double? = null,
-    fallbackChange: Double? = null
+    fallbackChange: Double? = null,
+    fallbackExtraCharges: List<ReceiptExtraCharge> = emptyList()
 ): Receipt {
     val store = o.optJSONObject("store")
     val customer = o.optJSONObject("customer")
@@ -159,7 +167,27 @@ fun receiptFromInvoiceJson(
             serial = li.s("serial") ?: li.s("serial_number") ?: li.s("serial_no"),
             warranty = li.s("warranty") ?: li.s("warranty_period")
         )
-    }.ifEmpty { fallbackItems }
+    }
+    // Quick Sale lines come back as custom_items[] {description, qty,
+    // unit_price}; they print as normal item rows after the products.
+    val customItems = o.arr("custom_items").map { li ->
+        val qty = li.d("quantity").takeIf { it > 0 } ?: li.d("qty").takeIf { it > 0 } ?: 1.0
+        val unitPrice = li.d("unit_price").takeIf { it > 0 } ?: li.d("price")
+        ReceiptItem(
+            name = li.s("description") ?: li.s("name") ?: "-",
+            qty = qty,
+            unitPrice = unitPrice,
+            total = li.d("total_price").takeIf { it > 0 } ?: li.d("total")
+                .takeIf { it > 0 } ?: (qty * unitPrice)
+        )
+    }
+    val allItems = (items + customItems).ifEmpty { fallbackItems }
+    val extraCharges = o.arr("extra_charges").map { li ->
+        ReceiptExtraCharge(
+            description = li.s("description") ?: li.s("name") ?: "Extra charge",
+            amount = li.d("amount")
+        )
+    }.filter { it.amount != 0.0 }.ifEmpty { fallbackExtraCharges }
 
     val payments = o.arr("payments").map { pay ->
         ReceiptPayment(
@@ -216,7 +244,7 @@ fun receiptFromInvoiceJson(
             ?: prettyDateTime(null),
         customerName = customer?.s("name") ?: o.s("customer_name")
             ?: fallbackCustomerName,
-        items = items,
+        items = allItems,
         subtotal = subtotal,
         discount = discount,
         total = total,
@@ -243,7 +271,8 @@ fun receiptFromInvoiceJson(
         tax = tax,
         payments = payments,
         paymentMethodName = o.s("payment_method_name")
-            ?: o.s("payment_method")?.let { methodLabelFor(it) }
+            ?: o.s("payment_method")?.let { methodLabelFor(it) },
+        extraCharges = extraCharges
     )
 }
 
@@ -501,6 +530,15 @@ object Printer {
         lines.addAll(amountLines("Subtotal", money(subtotal)))
         if (r.discount > 0) lines.addAll(amountLines("Discount", "-" + money(r.discount)))
         if (r.tax > 0) lines.addAll(amountLines("Tax", "+" + money(r.tax)))
+        r.extraCharges.forEach { charge ->
+            val sign = if (charge.amount >= 0) "+" else "-"
+            lines.addAll(
+                amountLines(
+                    clean(charge.description).ifBlank { "Extra charge" },
+                    sign + money(kotlin.math.abs(charge.amount))
+                )
+            )
+        }
         val currency = clean(r.currency).ifBlank { "Rs." }
         lines.addAll(amountLines("TOTAL", "$currency ${money(r.total)}", bold = true))
 

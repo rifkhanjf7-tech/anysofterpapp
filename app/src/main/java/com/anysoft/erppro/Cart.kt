@@ -50,17 +50,36 @@ data class CartItem(
     val discountValue: Double = 0.0,
     /** Picked serial/IMEI units for this line (POS serial picker / scan). */
     val serialIds: List<Int> = emptyList(),
-    val serials: List<String> = emptyList()
+    val serials: List<String> = emptyList(),
+    /** Quick Sale line: no product behind it (productId 0), description is
+     *  [productName]; sent to checkout as custom_items[], never merged. */
+    val isCustom: Boolean = false,
+    val customId: Long = 0L
 ) {
-    val key: String get() = "$productId/${variantId ?: 0}"
+    val key: String
+        get() = if (isCustom) "custom/$customId" else "$productId/${variantId ?: 0}"
     val grossTotal: Double get() = qty * unitPrice
     val discountAmount: Double get() = discountAmountFor(grossTotal, discountType, discountValue)
     /** Computed Rs. discount (kept for quotation payloads). */
     val discount: Double get() = discountAmount
     val lineTotal: Double get() = (grossTotal - discountAmount).coerceAtLeast(0.0)
     val displayName: String
-        get() = if (variantName.isNullOrBlank() || variantName.equals("Default", true)) productName
+        get() = if (isCustom || variantName.isNullOrBlank() ||
+            variantName.equals("Default", true)
+        ) productName
         else "$productName - $variantName"
+}
+
+/** One extra charge row in cart Options (delivery, service, ...).
+ *  Amount kept as typed text so the field can be edited freely. */
+data class ExtraCharge(
+    val id: Long,
+    val description: String = "",
+    val amount: String = ""
+) {
+    val amountValue: Double get() = parseAmount(amount)
+    /** Rows the cashier actually filled in (blank rows are ignored). */
+    val isActive: Boolean get() = description.isNotBlank() && amountValue != 0.0
 }
 
 /** Rs. amount of a percent/amount discount on [base], capped at [base]. */
@@ -72,7 +91,11 @@ fun discountAmountFor(base: Double, type: String, value: Double): Double {
 
 /** Add to cart, merging with an existing line for the same variant. */
 fun MutableList<CartItem>.addCartItem(item: CartItem) {
-    val idx = indexOfFirst { it.key == item.key }
+    if (item.isCustom) {
+        add(item)
+        return
+    }
+    val idx = indexOfFirst { !it.isCustom && it.key == item.key }
     if (idx >= 0) {
         val old = this[idx]
         this[idx] = old.copy(

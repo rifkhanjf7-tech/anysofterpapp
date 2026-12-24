@@ -1,0 +1,430 @@
+@file:OptIn(ExperimentalMaterial3Api::class)
+
+package com.anysoft.erppro
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * POS Quick Add dialog with two tabs:
+ *  - "Quick Add Product": creates a real product (SKU auto-generated via
+ *    products/generate-sku, same payload shape as the full product form)
+ *    and drops it straight into the cart.
+ *  - "Quick Sale Item": a custom cart line (description / qty / unit
+ *    price) with no product created; checkout sends it as custom_items[].
+ */
+@Composable
+fun QuickAddDialog(
+    categories: List<Pair<Int, String>>,
+    onAddToCart: (CartItem, String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var tab by remember { mutableStateOf(0) } // 0 product, 1 quick sale
+    var error by remember { mutableStateOf<String?>(null) }
+    var saving by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    // Quick Add Product fields
+    var name by remember { mutableStateOf("") }
+    var price by remember { mutableStateOf("") }
+    var cost by remember { mutableStateOf("") }
+    var stock by remember { mutableStateOf("1") }
+    var categoryId by remember { mutableStateOf<Int?>(null) }
+    var sku by remember { mutableStateOf<String?>(null) }
+    var skuLoading by remember { mutableStateOf(true) }
+
+    // Quick Sale Item fields
+    var description by remember { mutableStateOf("") }
+    var qtyText by remember { mutableStateOf("1") }
+    var unitPrice by remember { mutableStateOf("") }
+
+    LaunchedEffect(Unit) {
+        sku = try {
+            objOf(Api.getRoute("products/generate-sku")).s("sku")
+        } catch (e: Exception) {
+            null // blank SKU = server auto-generates on save
+        }
+        skuLoading = false
+    }
+
+    fun saveProduct() {
+        if (name.isBlank()) {
+            error = "Enter the product name."
+            return
+        }
+        if (price.isBlank() || parseAmount(price) < 0) {
+            error = "Enter the selling price."
+            return
+        }
+        saving = true
+        error = null
+        scope.launch {
+            try {
+                val stockQty = parseAmount(stock).coerceAtLeast(0.0)
+                val variant = JSONObject()
+                    .put("variant_name", "Default")
+                    .put("name", "Default")
+                    // Empty variant SKU = server auto-generates it.
+                    .put("sku", sku ?: "")
+                    .put("barcode", sku ?: "")
+                    .put("price", parseAmount(price))
+                    .put("selling_price", parseAmount(price))
+                    .put("cost_price", parseAmount(cost))
+                    .put("stock", stockQty)
+                    .put("quantity", stockQty)
+                    .put("warranty_days", 0)
+                    .put("serials", JSONArray())
+                val body = JSONObject()
+                    .put("name", name.trim())
+                    .put("product_name", name.trim())
+                    .put("sku", sku ?: "")
+                    .put("barcode", sku ?: "")
+                    .put("description", "")
+                    .put("show_on_web", false)
+                    .put("is_digital", false)
+                    .put("variants", JSONArray().put(variant))
+                if (categoryId != null) body.put("category_id", categoryId)
+                else body.put("category_id", JSONObject.NULL)
+                body.put("brand_id", JSONObject.NULL)
+                body.put("unit_id", JSONObject.NULL)
+
+                val saved = Api.postRoute("products", body)
+                val product = objOf(saved, "product")
+                val productId = idOf(saved, "product")
+                if (productId <= 0) {
+                    error = "Product saved, but the server did not return its ID. " +
+                        "Search for it in the product list to add it to the cart."
+                    return@launch
+                }
+                val savedVariant = product.arr("variants").firstOrNull()
+                val item = CartItem(
+                    productId = productId,
+                    variantId = savedVariant?.i("id")?.takeIf { it > 0 },
+                    productName = product.s("name") ?: product.s("product_name") ?: name.trim(),
+                    variantName = savedVariant?.s("variant_name") ?: savedVariant?.s("name"),
+                    sku = savedVariant?.s("sku") ?: product.s("sku") ?: sku,
+                    qty = 1.0,
+                    unitPrice = savedVariant?.d("price")?.takeIf { it > 0 }
+                        ?: parseAmount(price)
+                )
+                onAddToCart(item, "Added ${item.productName} (new product)")
+            } catch (e: Exception) {
+                error = e.message ?: "Could not save the product."
+            } finally {
+                saving = false
+            }
+        }
+    }
+
+    fun addQuickSale() {
+        if (description.isBlank()) {
+            error = "Enter a description for the quick sale item."
+            return
+        }
+        val q = parseAmount(qtyText)
+        if (q <= 0) {
+            error = "Enter a quantity above 0."
+            return
+        }
+        if (unitPrice.isBlank() || parseAmount(unitPrice) < 0) {
+            error = "Enter the unit price."
+            return
+        }
+        val item = CartItem(
+            productId = 0,
+            variantId = null,
+            productName = description.trim(),
+            variantName = null,
+            sku = null,
+            qty = q,
+            unitPrice = parseAmount(unitPrice),
+            isCustom = true,
+            customId = System.nanoTime()
+        )
+        onAddToCart(item, "Added ${item.productName}")
+    }
+
+    AlertDialog(
+        onDismissRequest = { if (!saving) onDismiss() },
+        title = { Text("Quick Add", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(
+                Modifier.fillMaxWidth().heightIn(max = 540.dp)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("Add Product" to 0, "Quick Sale" to 1).forEach { (label, idx) ->
+                        val selected = tab == idx
+                        Box(
+                            Modifier.weight(1f).height(46.dp)
+                                .background(
+                                    if (selected) Blue else BlueLight,
+                                    RoundedCornerShape(12.dp)
+                                )
+                                .clickable { tab = idx; error = null }
+                                .padding(horizontal = 6.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (selected) {
+                                    Icon(
+                                        Icons.Filled.Check, contentDescription = null,
+                                        tint = Color.White, modifier = Modifier.size(15.dp)
+                                    )
+                                    Spacer(Modifier.width(3.dp))
+                                }
+                                Text(
+                                    label,
+                                    color = if (selected) Color.White else Blue,
+                                    fontWeight = FontWeight.Bold, fontSize = 13.sp,
+                                    maxLines = 1, softWrap = false
+                                )
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+                if (tab == 0) {
+                    Text(
+                        "Quick Add Product", fontWeight = FontWeight.Bold,
+                        color = Ink, fontSize = 15.sp
+                    )
+                    Text(
+                        "Creates the product and adds it to this cart.",
+                        color = Grey, fontSize = 12.sp
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    FormField(
+                        "Product name *", name, { name = it },
+                        modifier = Modifier.testTag("quick-name")
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Box(Modifier.weight(1f)) {
+                            AmountField(
+                                "Selling price (Rs.) *", price, { price = it },
+                                modifier = Modifier.testTag("quick-price")
+                            )
+                        }
+                        Box(Modifier.weight(1f)) {
+                            AmountField(
+                                "Cost (Rs.)", cost, { cost = it },
+                                modifier = Modifier.testTag("quick-cost")
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Box(Modifier.weight(1f)) {
+                            AmountField(
+                                "Stock qty", stock, { stock = it },
+                                modifier = Modifier.testTag("quick-stock")
+                            )
+                        }
+                        Box(Modifier.weight(1f)) {
+                            IdDropdown(
+                                "Category", categories, categoryId,
+                                onSelect = { categoryId = it },
+                                allowNone = true, noneLabel = "No category"
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        when {
+                            skuLoading -> "SKU: generating..."
+                            sku != null -> "SKU: $sku (auto)"
+                            else -> "SKU: auto-generated on save"
+                        },
+                        color = Grey, fontSize = 12.sp,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
+                } else {
+                    Text(
+                        "Quick Sale Item", fontWeight = FontWeight.Bold,
+                        color = Ink, fontSize = 15.sp
+                    )
+                    Text(
+                        "One-off item for this bill only. No product is created.",
+                        color = Grey, fontSize = 12.sp
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    FormField(
+                        "Description *", description, { description = it },
+                        modifier = Modifier.testTag("quick-desc")
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Box(Modifier.weight(1f)) {
+                            FormField(
+                                "Qty", qtyText,
+                                { v -> qtyText = v.filter { it.isDigit() || it == '.' } },
+                                modifier = Modifier.testTag("quick-qty"),
+                                keyboardType = KeyboardType.Decimal
+                            )
+                        }
+                        Box(Modifier.weight(1.4f)) {
+                            AmountField(
+                                "Unit price (Rs.) *", unitPrice, { unitPrice = it },
+                                modifier = Modifier.testTag("quick-amount")
+                            )
+                        }
+                    }
+                    val lineTotal = parseAmount(qtyText) * parseAmount(unitPrice)
+                    if (lineTotal > 0) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            "Line total ${rs(lineTotal)}",
+                            color = Blue, fontWeight = FontWeight.Bold, fontSize = 13.sp
+                        )
+                    }
+                }
+                if (error != null) {
+                    Spacer(Modifier.height(10.dp))
+                    MessageBanner(error, isError = true)
+                }
+                Spacer(Modifier.height(14.dp))
+                PrimaryButton(
+                    if (tab == 0) "Save product & add to cart" else "Add to cart",
+                    onClick = { if (tab == 0) saveProduct() else addQuickSale() },
+                    loading = saving
+                )
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !saving) { Text("Cancel") }
+        }
+    )
+}
+
+/**
+ * Extra charges editor for cart Options: preset chips (Delivery / Service)
+ * plus free rows of description + amount, each removable.
+ */
+@Composable
+fun ExtraChargesEditor(
+    charges: List<ExtraCharge>,
+    onAdd: (String) -> Unit,
+    onUpdate: (Int, ExtraCharge) -> Unit,
+    onRemove: (Int) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "Extra charges", fontWeight = FontWeight.SemiBold,
+                color = Ink, fontSize = 14.sp, modifier = Modifier.weight(1f)
+            )
+            Text(
+                "added to grand total", color = Grey, fontSize = 11.sp,
+                maxLines = 1, softWrap = false
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("Delivery", "Service").forEach { preset ->
+                Box(
+                    Modifier.height(38.dp)
+                        .background(BlueLight, RoundedCornerShape(19.dp))
+                        .clickable { onAdd(preset) }
+                        .padding(horizontal = 14.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            Icons.Filled.Add, contentDescription = null,
+                            tint = Blue, modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(Modifier.width(3.dp))
+                        Text(
+                            preset, color = Blue, fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp, maxLines = 1, softWrap = false
+                        )
+                    }
+                }
+            }
+            OutlinedButton(
+                onClick = { onAdd("") },
+                shape = RoundedCornerShape(19.dp),
+                modifier = Modifier.height(38.dp)
+            ) {
+                Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(15.dp))
+                Spacer(Modifier.width(3.dp))
+                Text(
+                    "Add charge", fontWeight = FontWeight.Bold, fontSize = 13.sp,
+                    maxLines = 1, softWrap = false
+                )
+            }
+        }
+        charges.forEachIndexed { idx, charge ->
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(Modifier.weight(1.25f)) {
+                    FormField(
+                        "Description", charge.description,
+                        { onUpdate(idx, charge.copy(description = it)) },
+                        modifier = Modifier.testTag("extra-desc-$idx")
+                    )
+                }
+                Box(Modifier.weight(1f)) {
+                    AmountField(
+                        "Amount (Rs.)", charge.amount,
+                        { onUpdate(idx, charge.copy(amount = it)) },
+                        modifier = Modifier.testTag("extra-amount-$idx")
+                    )
+                }
+                IconButton(onClick = { onRemove(idx) }, modifier = Modifier.size(36.dp)) {
+                    Icon(
+                        Icons.Filled.Close, contentDescription = "Remove charge",
+                        tint = Red, modifier = Modifier.size(19.dp)
+                    )
+                }
+            }
+        }
+    }
+}
