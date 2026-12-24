@@ -1341,6 +1341,84 @@ fun PosScreen() {
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 if (posTab == "services") {
+                    FilterChip(
+                        selected = true,
+                        onClick = { showQuickRepair = true },
+                        label = {
+                            Text("Quick Create Service", maxLines = 1, softWrap = false)
+                        },
+                        leadingIcon = {
+                            Icon(
+                                Icons.Filled.Add, contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = Blue, selectedLabelColor = Color.White,
+                            selectedLeadingIconColor = Color.White,
+                            containerColor = Color.White
+                        )
+                    )
+                } else {
+                    FilterChip(
+                        selected = true,
+                        onClick = { showQuickAdd = true },
+                        label = { Text("Quick Add", maxLines = 1, softWrap = false) },
+                        leadingIcon = {
+                            Icon(
+                                Icons.Filled.Add, contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = Blue, selectedLabelColor = Color.White,
+                            selectedLeadingIconColor = Color.White,
+                            containerColor = Color.White
+                        )
+                    )
+                    FilterChip(
+                        selected = categoryId == null,
+                        onClick = { categoryId = null },
+                        label = { Text("All", maxLines = 1, softWrap = false) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = Blue, selectedLabelColor = Color.White,
+                            containerColor = Color.White
+                        )
+                    )
+                    categories.forEach { cat ->
+                        FilterChip(
+                            selected = categoryId == cat.i("id"),
+                            onClick = { categoryId = cat.i("id") },
+                            label = {
+                                Text(cat.s("name") ?: "-", maxLines = 1, softWrap = false)
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = Blue, selectedLabelColor = Color.White,
+                                containerColor = Color.White
+                            )
+                        )
+                    }
+                }
+                FilterChip(
+                    selected = false,
+                    onClick = { showHeld = true },
+                    label = {
+                        Text(
+                            if (heldCount > 0) "Held bills ($heldCount)" else "Held bills",
+                            maxLines = 1, softWrap = false
+                        )
+                    },
+                    colors = FilterChipDefaults.filterChipColors(containerColor = Color.White)
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            if (message != null) {
+                Box(Modifier.padding(horizontal = 16.dp)) { MessageBanner(message, messageIsError) }
+                Spacer(Modifier.height(6.dp))
+            }
+            // Product grid / repair job list
+            Box(Modifier.weight(1f).padding(horizontal = 16.dp)) {
+              if (posTab == "services") {
                 Refreshable(onRefresh = { loadRepairJobs() }) {
                     when {
                         repairLoading && repairJobs.isEmpty() -> LoadingBox()
