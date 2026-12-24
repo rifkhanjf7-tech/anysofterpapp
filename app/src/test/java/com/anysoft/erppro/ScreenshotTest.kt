@@ -38,6 +38,8 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -669,11 +671,6 @@ class ScreenshotTest {
                 androidx.compose.foundation.layout.Column(
                     Modifier.padding(16.dp)
                 ) {
-                    Text(
-                        "Select batch", fontWeight = FontWeight.Bold,
-                        fontSize = 20.sp, color = Ink
-                    )
-                    Spacer(Modifier.size(12.dp))
                     AppCard {
                         BatchPickerContent(
                             baseItem = CartItem(
@@ -715,7 +712,9 @@ class ScreenshotTest {
             }
         }
         waitText("Invoice preview")
-        composeRule.onNodeWithText("Items (", substring = true).performScrollTo()
+        // Items title is below the invoice preview in the LazyColumn;
+        // scroll by index (the node is not composed until scrolled to).
+        composeRule.onAllNodes(hasScrollAction())[0].performScrollToIndex(8)
         composeRule.waitForIdle()
         waitText("B-2025-118")
         capture("35-sale-detail-batch")

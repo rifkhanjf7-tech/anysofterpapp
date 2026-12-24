@@ -472,7 +472,7 @@ fun BatchPickerContent(
             fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis
         )
         Text(
-            "${batches.size} batches  •  ${qty(totalAvailable)} available after cart",
+            "${batches.size} batches  •  ${qty(totalAvailable)} available",
             color = Grey, fontSize = 12.sp
         )
         Spacer(Modifier.height(10.dp))
@@ -553,8 +553,7 @@ fun BatchPickerContent(
                                 "Batch ${alloc.batchNo} x${qty(alloc.qty)}" +
                                     (batch?.expiryDate?.let { "  •  Exp ${prettyDate(it)}" } ?: "") +
                                     "  •  ${rs(batchPrice(batch, baseItem.unitPrice))}",
-                                color = Ink, fontSize = 13.sp,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis
+                                color = Ink, fontSize = 13.sp, lineHeight = 17.sp
                             )
                         }
                     }
@@ -596,21 +595,24 @@ fun BatchPickerContent(
                             }
                             Spacer(Modifier.width(9.dp))
                             Column(Modifier.weight(1f)) {
-                                Text(
-                                    "Batch ${batch.batchNo}",
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (available > 0) Ink else Grey,
-                                    fontSize = 14.sp, maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        "Batch ${batch.batchNo}",
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (available > 0) Ink else Grey,
+                                        fontSize = 14.sp, maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        rs(batchPrice(batch, baseItem.unitPrice)),
+                                        fontWeight = FontWeight.Bold, color = Blue,
+                                        fontSize = 13.sp, maxLines = 1, softWrap = false
+                                    )
+                                }
                                 BatchInfoLines(batch, available)
                             }
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                rs(batchPrice(batch, baseItem.unitPrice)),
-                                fontWeight = FontWeight.Bold, color = Blue,
-                                fontSize = 13.sp, maxLines = 1, softWrap = false
-                            )
                         }
                     }
                 }
@@ -628,35 +630,35 @@ fun BatchPickerContent(
                     batches.forEach { batch ->
                         val available = batchAvailable(batch, reserved)
                         val allocated = splitAlloc[batch.id] ?: 0.0
-                        Row(
+                        Column(
                             Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
                                 .background(if (allocated > 0) BlueLight else Bg)
-                                .padding(horizontal = 10.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                                .padding(horizontal = 10.dp, vertical = 8.dp)
                         ) {
-                            Column(Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
                                     "Batch ${batch.batchNo}",
                                     fontWeight = FontWeight.Bold, color = Ink,
                                     fontSize = 13.sp, maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
                                 )
-                                BatchInfoLines(batch, available)
-                                Text(
-                                    rs(batchPrice(batch, baseItem.unitPrice)),
-                                    color = Blue, fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1, softWrap = false
+                                Spacer(Modifier.width(6.dp))
+                                QtyStepper(
+                                    allocated,
+                                    { q ->
+                                        splitAlloc = splitAlloc +
+                                            (batch.id to q.coerceIn(0.0, available))
+                                    },
+                                    min = 0.0, max = available
                                 )
                             }
-                            Spacer(Modifier.width(6.dp))
-                            QtyStepper(
-                                allocated,
-                                { q ->
-                                    splitAlloc = splitAlloc +
-                                        (batch.id to q.coerceIn(0.0, available))
-                                },
-                                min = 0.0, max = available
+                            BatchInfoLines(batch, available)
+                            Text(
+                                "Sell ${rs(batchPrice(batch, baseItem.unitPrice))}",
+                                color = Blue, fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1, softWrap = false
                             )
                         }
                     }
