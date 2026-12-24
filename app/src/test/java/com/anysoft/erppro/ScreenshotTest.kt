@@ -463,6 +463,28 @@ class ScreenshotTest {
     }
 
     @Test
+    fun purchaseProductSuggestions() {
+        composeRule.setContent {
+            Shell("Add Purchase", "more", back = true) {
+                androidx.compose.foundation.layout.Column(
+                    Modifier.padding(16.dp)
+                ) {
+                    SearchField("Anker", {}, "Search product / SKU / IMEI...")
+                    ProductSuggestions(
+                        products = products(),
+                        searching = false,
+                        query = "Anker",
+                        showCost = true,
+                        onPick = {}
+                    )
+                }
+            }
+        }
+        waitText("Tap to add")
+        capture("25-purchase-suggestions")
+    }
+
+    @Test
     fun saleDetailsAndInvoicePreview() {
         composeRule.setContent {
             Shell("Sale Details", "sales", back = true) {

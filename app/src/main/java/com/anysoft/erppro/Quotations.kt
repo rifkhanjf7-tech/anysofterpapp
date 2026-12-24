@@ -74,7 +74,7 @@ fun QuotationsScreen(onOpen: (Int) -> Unit, onCreate: () -> Unit) {
     }
 
     LaunchedEffect(search) {
-        delay(350)
+        delay(250)
         load()
     }
 
@@ -388,7 +388,7 @@ fun QuotationFormScreen(quotationId: Int?, onSaved: () -> Unit) {
             products = emptyList()
             return@LaunchedEffect
         }
-        delay(350)
+        delay(250)
         searching = true
         try {
             val data = Api.get("products?page=1&per_page=30&search=" + enc(search.trim()))
@@ -550,40 +550,12 @@ fun QuotationFormScreen(quotationId: Int?, onSaved: () -> Unit) {
         item {
             Column {
                 SearchField(search, { search = it }, "Search product to add...")
-                if (searching) {
-                    Spacer(Modifier.height(8.dp))
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(color = Blue, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Searching...", color = Grey, fontSize = 13.sp)
-                    }
-                }
-                if (products.isNotEmpty()) {
-                    Spacer(Modifier.height(8.dp))
-                    LazyColumn(
-                        Modifier.fillMaxWidth().heightIn(max = 300.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        items(products.size) { idx ->
-                            val p = products[idx]
-                            AppCard(onClick = { addProduct(p) }) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    NetworkImage(p.s("image_url"), 44.dp)
-                                    Spacer(Modifier.width(10.dp))
-                                    Column(Modifier.weight(1f)) {
-                                        Text(
-                                            p.s("name") ?: "-",
-                                            fontWeight = FontWeight.SemiBold, color = Ink,
-                                            maxLines = 2, overflow = TextOverflow.Ellipsis
-                                        )
-                                        StockBadge(p.d("stock"))
-                                    }
-                                    Text(rs(p.d("price")), fontWeight = FontWeight.Bold, color = Blue)
-                                }
-                            }
-                        }
-                    }
-                }
+                ProductSuggestions(
+                    products = products,
+                    searching = searching,
+                    query = search,
+                    onPick = { addProduct(it) }
+                )
             }
         }
         item { SectionTitle("Items (${cart.size})") }

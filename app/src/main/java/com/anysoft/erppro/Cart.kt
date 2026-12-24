@@ -10,6 +10,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.AlertDialog
@@ -361,4 +364,82 @@ fun CustomerPickerDialog(
         confirmButton = {},
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
+}
+
+/**
+ * Live product suggestion dropdown for purchase / quotation add-item
+ * search. Plain Column with its own scroll — a nested LazyColumn inside
+ * the page LazyColumn measured to zero height, so suggestions never showed.
+ */
+@Composable
+fun ProductSuggestions(
+    products: List<JSONObject>,
+    searching: Boolean,
+    query: String,
+    showCost: Boolean = false,
+    onPick: (JSONObject) -> Unit
+) {
+    if (query.isBlank()) return
+    Spacer(Modifier.height(8.dp))
+    when {
+        searching -> Row(verticalAlignment = Alignment.CenterVertically) {
+            CircularProgressIndicator(color = Blue, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+            Spacer(Modifier.width(8.dp))
+            Text("Searching...", color = Grey, fontSize = 13.sp)
+        }
+        products.isEmpty() -> AppCard {
+            Text(
+                "No products found for \"${query.trim()}\". Check the name, SKU or barcode.",
+                color = Grey, fontSize = 13.sp
+            )
+        }
+        else -> Column(
+            Modifier.fillMaxWidth().heightIn(max = 340.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            products.forEach { product ->
+                AppCard(onClick = { onPick(product) }) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        NetworkImage(product.s("image_url"), 48.dp)
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                product.s("name") ?: product.s("product_name") ?: "-",
+                                fontWeight = FontWeight.SemiBold, color = Ink,
+                                maxLines = 2, overflow = TextOverflow.Ellipsis
+                            )
+                            val sku = product.s("sku") ?: product.s("barcode")
+                            if (!sku.isNullOrBlank()) {
+                                Text(
+                                    "SKU / Barcode: $sku", color = Grey, fontSize = 12.sp,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                StockBadge(product.d("stock"))
+                                if (showCost && product.d("cost_price") > 0) {
+                                    Text(
+                                        "Cost ${rs(product.d("cost_price"))}",
+                                        color = Grey, fontSize = 12.sp,
+                                        maxLines = 1, softWrap = false
+                                    )
+                                }
+                            }
+                        }
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(
+                                rs(product.d("price")), fontWeight = FontWeight.Bold,
+                                color = Blue, maxLines = 1, softWrap = false
+                            )
+                            Text("Tap to add", color = Grey, fontSize = 11.sp)
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
