@@ -2,7 +2,9 @@
 
 package com.anysoft.erppro
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -14,6 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
@@ -39,14 +42,20 @@ import org.json.JSONObject
 fun ReportsScreen() {
     var preset by remember { mutableStateOf("today") }
     var tab by remember { mutableStateOf(0) }
+    // Custom range: draft pickers + applied range (Apply commits).
+    var customFrom by remember { mutableStateOf(presetRange("month").first) }
+    var customTo by remember { mutableStateOf(presetRange("month").second) }
+    var appliedFrom by remember { mutableStateOf(customFrom) }
+    var appliedTo by remember { mutableStateOf(customTo) }
+    var rangeError by remember { mutableStateOf<String?>(null) }
     val tabs = listOf("Sales", "Purchase", "Stock", "Profit")
 
     Column(Modifier.fillMaxSize()) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            listOf("today" to "Today", "week" to "This Week", "month" to "This Month").forEach { (key, label) ->
+            listOf("today" to "Today", "week" to "This Week", "month" to "This Month", "custom" to "Custom").forEach { (key, label) ->
                 FilterChip(
                     selected = preset == key,
                     onClick = { preset = key },
@@ -57,6 +66,41 @@ fun ReportsScreen() {
                         containerColor = Color.White
                     )
                 )
+            }
+        }
+        if (preset == "custom") {
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    androidx.compose.foundation.layout.Box(Modifier.weight(1f)) {
+                        DateField("From", customFrom, { customFrom = it; rangeError = null })
+                    }
+                    androidx.compose.foundation.layout.Box(Modifier.weight(1f)) {
+                        DateField("To", customTo, { customTo = it; rangeError = null })
+                    }
+                }
+                if (rangeError != null) {
+                    Text(rangeError!!, color = Red, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
+                Button(
+                    onClick = {
+                        if (customFrom.isBlank() || customTo.isBlank()) {
+                            rangeError = "Pick both From and To dates."
+                        } else if (customFrom > customTo) {
+                            rangeError = "From date must be before To date."
+                        } else {
+                            rangeError = null
+                            appliedFrom = customFrom
+                            appliedTo = customTo
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                ) {
+                    Text("Apply", fontWeight = FontWeight.Bold)
+                }
+                Spacer(Modifier.height(2.dp))
             }
         }
         TabRow(
@@ -78,7 +122,7 @@ fun ReportsScreen() {
                 )
             }
         }
-        val (from, to) = presetRange(preset)
+        val (from, to) = if (preset == "custom") appliedFrom to appliedTo else presetRange(preset)
         when (tab) {
             0 -> SalesReport(from, to)
             1 -> PurchaseReport(from, to)

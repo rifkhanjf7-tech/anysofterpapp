@@ -87,8 +87,11 @@ val WhatsAppGreenDark = Color(0xFF128C4B)
 @Composable
 fun Refreshable(onRefresh: suspend () -> Unit, content: @Composable BoxScope.() -> Unit) {
     val state = rememberPullToRefreshState()
-    if (state.isRefreshing) {
-        LaunchedEffect(state) {
+    // Key on isRefreshing itself: the old LaunchedEffect(state) could leave
+    // the indicator spinning forever (grey circle stuck under the search
+    // bar on Sales and every other list using this wrapper).
+    LaunchedEffect(state.isRefreshing) {
+        if (state.isRefreshing) {
             try {
                 onRefresh()
             } finally {
@@ -102,7 +105,11 @@ fun Refreshable(onRefresh: suspend () -> Unit, content: @Composable BoxScope.() 
             .nestedScroll(state.nestedScrollConnection)
     ) {
         content()
-        PullToRefreshContainer(state = state, modifier = Modifier.align(Alignment.TopCenter))
+        // Only render the indicator while actually refreshing; at rest the
+        // container could stay visible as a stuck grey circle.
+        if (state.isRefreshing) {
+            PullToRefreshContainer(state = state, modifier = Modifier.align(Alignment.TopCenter))
+        }
     }
 }
 
@@ -260,9 +267,17 @@ fun StatCard(
                 Text(label, color = Grey, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Spacer(Modifier.height(4.dp))
+            // Shrink long amounts (e.g. Rs. 1,177,925.00) instead of
+            // truncating them with an ellipsis.
             Text(
-                value, color = valueColor, fontWeight = FontWeight.Bold, fontSize = 18.sp,
-                maxLines = 1, overflow = TextOverflow.Ellipsis
+                value, color = valueColor, fontWeight = FontWeight.Bold,
+                fontSize = when {
+                    value.length >= 17 -> 12.sp
+                    value.length >= 15 -> 13.sp
+                    value.length >= 13 -> 15.sp
+                    else -> 18.sp
+                },
+                maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis
             )
             if (sub != null) {
                 Spacer(Modifier.height(2.dp))

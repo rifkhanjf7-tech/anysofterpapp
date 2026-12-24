@@ -336,29 +336,133 @@ fun MoreScreen(
                 }
             }
         }
-        item { SectionTitle("Manage") }
+        // Grouped like the web ERP sidebar (parity audit sections).
+        // Phase 3/4 modules show disabled with a "Coming soon" label.
+        item { SectionTitle("Sales") }
         item {
             AppCard {
                 Column {
                     if (hasPerm("view_sales")) {
                         MoreRow(Icons.Filled.Description, "Quotations", "Create, convert and manage quotations") { onOpenTab("quotations") }
                     }
+                    if (hasAnyPerm("view_sales", "view_reports")) {
+                        MoreRow(Icons.Filled.Assessment, "Staff Commissions", "Commission pending and payout", comingSoon = true) {}
+                        MoreRow(Icons.Filled.People, "Sales Rep Portal", "Rep orders and commission", comingSoon = true) {}
+                    }
+                }
+            }
+        }
+        item { SectionTitle("Inventory & Products") }
+        item {
+            AppCard {
+                Column {
+                    if (hasPerm("add_product")) {
+                        MoreRow(Icons.Filled.Category, "Brands", "Manage product brands") { onOpenTab("brands") }
+                        MoreRow(Icons.Filled.Category, "Categories", "Manage product categories") { onOpenTab("categories") }
+                        MoreRow(Icons.Filled.Category, "Units", "Manage product units") { onOpenTab("units") }
+                    }
+                    if (hasPerm("view_products")) {
+                        MoreRow(Icons.Filled.Assessment, "Stock Movement & Reorder", "Movement ledger and reorder list", comingSoon = true) {}
+                        MoreRow(Icons.Filled.Store, "Web Products Catalog", "Web store products and featured items", comingSoon = true) {}
+                        MoreRow(Icons.Filled.Description, "Barcode Labels", "Print barcode labels", comingSoon = true) {}
+                    }
+                }
+            }
+        }
+        if (hasPerm("view_purchases")) {
+            item { SectionTitle("Purchasing") }
+            item {
+                AppCard {
+                    Column {
+                        MoreRow(Icons.Filled.ShoppingCart, "Purchases", "Add, edit, return and pay purchases") { onOpenTab("purchases") }
+                    }
+                }
+            }
+        }
+        item { SectionTitle("Customers & Suppliers") }
+        item {
+            AppCard {
+                Column {
                     if (hasPerm("view_customers")) {
                         MoreRow(Icons.Filled.People, "Customers", "Customers, dues and payments") { onOpenTab("customers") }
                     }
                     if (hasPerm("view_suppliers")) {
                         MoreRow(Icons.Filled.Store, "Suppliers", "Suppliers, dues and payments") { onOpenTab("suppliers") }
                     }
-                    if (hasPerm("add_product")) {
-                        MoreRow(Icons.Filled.Category, "Brands", "Manage product brands") { onOpenTab("brands") }
-                        MoreRow(Icons.Filled.Category, "Categories", "Manage product categories") { onOpenTab("categories") }
-                        MoreRow(Icons.Filled.Category, "Units", "Manage product units") { onOpenTab("units") }
+                }
+            }
+        }
+        if (hasAnyPerm("view_sales", "view_reports", "view_purchases")) {
+            item { SectionTitle("Repairs & Expenses") }
+            item {
+                AppCard {
+                    Column {
+                        MoreRow(Icons.Filled.Settings, "Services & Repairs", "Repair jobs, estimates and tickets", comingSoon = true) {}
+                        MoreRow(Icons.Filled.Description, "Expenses", "Expense entries and categories", comingSoon = true) {}
                     }
-                    if (hasPerm("view_reports")) {
+                }
+            }
+        }
+        if (hasAnyPerm("view_banks", "view_reports")) {
+            item { SectionTitle("Banking & Accounting") }
+            item {
+                AppCard {
+                    Column {
+                        MoreRow(Icons.Filled.Store, "Bank Accounts", "Balances, deposits and withdrawals", comingSoon = true) {}
+                        MoreRow(Icons.Filled.Description, "Cheque Management", "Received and issued cheques", comingSoon = true) {}
+                        MoreRow(Icons.Filled.Assessment, "Accounting", "Chart of accounts, journal, trial balance", comingSoon = true) {}
+                    }
+                }
+            }
+        }
+        if (hasAnyPerm("view_sales", "view_products")) {
+            item { SectionTitle("E-Commerce") }
+            item {
+                AppCard {
+                    Column {
+                        MoreRow(Icons.Filled.ShoppingCart, "Web Orders", "Approve web orders and delivery", comingSoon = true) {}
+                        MoreRow(Icons.Filled.Category, "Coupons & Banners", "Promo coupons and hero banners", comingSoon = true) {}
+                        MoreRow(Icons.Filled.People, "Product Reviews", "Customer reviews", comingSoon = true) {}
+                    }
+                }
+            }
+        }
+        if (hasPerm("view_reports")) {
+            item { SectionTitle("HR & Payroll") }
+            item {
+                AppCard {
+                    Column {
+                        MoreRow(Icons.Filled.People, "Employees & Payroll", "Employees, attendance and payslips", comingSoon = true) {}
+                    }
+                }
+            }
+            item { SectionTitle("Reports & Analytics") }
+            item {
+                AppCard {
+                    Column {
                         MoreRow(Icons.Filled.Assessment, "Reports", "Sales, purchase, stock and profit") { onOpenTab("reports") }
+                        MoreRow(Icons.Filled.Description, "Daily Daybook", "Day cash flow from all sources", comingSoon = true) {}
+                        MoreRow(Icons.Filled.Description, "Activity Logs", "Audit trail", comingSoon = true) {}
                     }
-                    if (hasPerm("view_purchases")) {
-                        MoreRow(Icons.Filled.ShoppingCart, "Purchases", "Add, edit, return and pay purchases") { onOpenTab("purchases") }
+                }
+            }
+            item { SectionTitle("Production") }
+            item {
+                AppCard {
+                    Column {
+                        MoreRow(Icons.Filled.Category, "Production", "BOM and production orders", comingSoon = true) {}
+                    }
+                }
+            }
+        }
+        item { SectionTitle("Settings") }
+        item {
+            AppCard {
+                Column {
+                    MoreRow(Icons.Filled.Settings, "Settings & Printer", "Bluetooth thermal printer setup") { onOpenTab("settings") }
+                    if (isAdmin()) {
+                        MoreRow(Icons.Filled.People, "Users & Roles", "User accounts and access matrix", comingSoon = true) {}
+                        MoreRow(Icons.Filled.Settings, "Store & Tax Settings", "Store profile and tax rules", comingSoon = true) {}
                     }
                 }
             }
@@ -367,11 +471,10 @@ fun MoreScreen(
         item {
             AppCard {
                 Column {
-                    MoreRow(Icons.Filled.Settings, "Settings & Printer", "Bluetooth thermal printer setup") { onOpenTab("settings") }
                     KeyValue("Server", Prefs.server)
                     user?.s("username")?.let { KeyValue("Username", it) }
                     user?.s("role")?.let { KeyValue("Role", it) }
-                    KeyValue("App version", "1.7")
+                    KeyValue("App version", "2.3")
                 }
             }
         }
@@ -393,12 +496,13 @@ private fun MoreRow(
     title: String,
     subtitle: String,
     tint: Color = Blue,
+    comingSoon: Boolean = false,
     onClick: () -> Unit
 ) {
     Row(
         Modifier
             .fillMaxWidth()
-            .clickable { onClick() }
+            .then(if (comingSoon) Modifier else Modifier.clickable { onClick() })
             .padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -410,10 +514,17 @@ private fun MoreRow(
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, fontWeight = FontWeight.SemiBold, color = if (tint == Red) Red else Ink)
+            Text(
+                title, fontWeight = FontWeight.SemiBold,
+                color = if (comingSoon) Grey else if (tint == Red) Red else Ink
+            )
             Text(subtitle, color = Grey, fontSize = 12.sp)
         }
-        Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = Grey)
+        if (comingSoon) {
+            Badge("Coming soon", GreyLight, Grey)
+        } else {
+            Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = Grey)
+        }
     }
 }
 

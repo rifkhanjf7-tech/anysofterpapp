@@ -30,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.onRoot
@@ -356,6 +357,57 @@ class ScreenshotTest {
     }
 
     @Test
+    fun reportsCustomRange() {
+        composeRule.setContent {
+            Shell("Reports", "more", back = true) { ReportsScreen() }
+        }
+        waitText("Total Sales")
+        waitText("1,177,925")
+        capture("17-reports-total-sales")
+        composeRule.onNodeWithText("Custom").performClick()
+        waitText("Apply")
+        capture("18-reports-custom-range")
+    }
+
+    @Test
+    fun posStockCap() {
+        composeRule.setContent {
+            Shell(null, "pos") {
+                androidx.compose.foundation.layout.Column(
+                    Modifier.padding(16.dp)
+                ) {
+                    AppCard {
+                        CartLine(
+                            item = CartItem(
+                                productId = 1, variantId = 10,
+                                productName = "Anker 737 Power Bank",
+                                variantName = "Standard", sku = "ANK-737",
+                                qty = 1.0, unitPrice = 46500.0, stockCap = 1.0
+                            ),
+                            onUpdate = {}, onRemove = {}, compact = true
+                        )
+                    }
+                }
+            }
+        }
+        waitText("Anker 737")
+        composeRule.onNodeWithContentDescription("Increase").performClick()
+        waitText("Only 1 in stock")
+        capture("19-pos-stock-cap")
+    }
+
+    @Test
+    fun salesListNoStuckLoading() {
+        composeRule.setContent {
+            Shell("Sales", "sales") {
+                OrdersScreen(isPurchase = false, onOpen = {})
+            }
+        }
+        waitText("INV-20261209-1584")
+        capture("20-sales-list")
+    }
+
+    @Test
     fun saleDetailsAndInvoicePreview() {
         composeRule.setContent {
             Shell("Sale Details", "sales", back = true) {
@@ -571,6 +623,28 @@ class ScreenshotTest {
                 .put("items", JSONArray(products())).put("total", products().size)
             path.startsWith("products/") ->
                 productDetail(path.removePrefix("products/").toIntOrNull() ?: 1)
+            path.startsWith("reports/sales") -> JSONObject()
+                .put("total", 1177925.0).put("orders", 42).put("avg_order", 28045.83)
+                .put("by_day", JSONArray()
+                    .put(JSONObject().put("date", "2026-12-22").put("total", 320000.0))
+                    .put(JSONObject().put("date", "2026-12-23").put("total", 457925.0))
+                    .put(JSONObject().put("date", "2026-12-24").put("total", 400000.0)))
+                .put("by_source", JSONArray()
+                    .put(JSONObject().put("source", "pos").put("orders", 40).put("total", 1100000.0))
+                    .put(JSONObject().put("source", "web").put("orders", 2).put("total", 77925.0)))
+                .put("top_products", JSONArray()
+                    .put(JSONObject().put("name", "Anker 737 Power Bank").put("qty", 10).put("total", 465000.0)))
+            path.startsWith("sales?") || path == "sales" -> JSONObject()
+                .put("items", JSONArray()
+                    .put(JSONObject().put("id", 1584).put("invoice_no", "INV-20261209-1584")
+                        .put("customer_name", "Walking Customer")
+                        .put("created_at", "2026-12-09 07:12:00").put("item_count", 2)
+                        .put("grand_total", 52000.0).put("due", 0.0).put("status", "paid"))
+                    .put(JSONObject().put("id", 1583).put("invoice_no", "INV-20261209-1583")
+                        .put("customer_name", "Mohamed Rifkhan")
+                        .put("created_at", "2026-12-09 06:40:00").put("item_count", 1)
+                        .put("grand_total", 39500.0).put("due", 12500.0).put("status", "partial")))
+                .put("total", 2)
             path.startsWith("sales/") -> saleDetail()
             path.startsWith("purchases/") -> purchaseDetail()
             path.startsWith("customers") -> JSONObject()

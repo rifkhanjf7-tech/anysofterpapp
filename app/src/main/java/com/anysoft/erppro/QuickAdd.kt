@@ -168,7 +168,9 @@ fun QuickAddContent(
                     sku = savedVariant?.s("sku") ?: product.s("sku") ?: sku,
                     qty = 1.0,
                     unitPrice = savedVariant?.d("price")?.takeIf { it > 0 }
-                        ?: parseAmount(price)
+                        ?: parseAmount(price),
+                    stockCap = savedVariant?.d("stock")?.takeIf { it > 0 }
+                        ?: stockQty.toDouble()
                 )
                 onAddToCart(item, "Added ${item.productName} (new product)")
             } catch (e: Exception) {

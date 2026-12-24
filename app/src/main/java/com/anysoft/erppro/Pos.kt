@@ -265,12 +265,14 @@ fun PosScreen() {
                 val variants = detail.arr("variants")
                 when {
                     variants.isEmpty() -> {
-                        cart.addCartItem(cartItemFrom(detail, null))
-                        showMsg("Added ${detail.s("name") ?: "product"}", false)
+                        val capMsg = cart.addCartItem(cartItemFrom(detail, null))
+                        if (capMsg != null) showMsg(capMsg, true)
+                        else showMsg("Added ${detail.s("name") ?: "product"}", false)
                     }
                     variants.size == 1 -> {
-                        cart.addCartItem(cartItemFrom(detail, variants[0]))
-                        showMsg("Added ${detail.s("name") ?: "product"}", false)
+                        val capMsg = cart.addCartItem(cartItemFrom(detail, variants[0]))
+                        if (capMsg != null) showMsg(capMsg, true)
+                        else showMsg("Added ${detail.s("name") ?: "product"}", false)
                     }
                     else -> {
                         pickerProduct = detail
@@ -279,8 +281,8 @@ fun PosScreen() {
                 }
             } catch (e: Exception) {
                 // Fall back to list data so POS still works if detail fails.
-                cart.addCartItem(cartItemFrom(product, null))
-                showMsg("Added ${product.s("name") ?: "product"} (variant not loaded)", true)
+                val capMsg = cart.addCartItem(cartItemFrom(product, null))
+                showMsg(capMsg ?: "Added ${product.s("name") ?: "product"} (variant not loaded)", true)
             } finally {
                 addingId = null
             }
@@ -314,8 +316,8 @@ fun PosScreen() {
                                 item.serials.any { it.equals(matchedText, true) }
                             } -> showMsg("Serial $matchedText is already in the cart.", true)
                             else -> {
-                                cart.addCartItem(cartItemFrom(product, variant))
-                                showMsg(
+                                val capMsg = cart.addCartItem(cartItemFrom(product, variant))
+                                if (capMsg != null) showMsg(capMsg, true) else showMsg(
                                     if (matchedText != null) {
                                         "Added ${product.s("name") ?: code} (S/N $matchedText)"
                                     } else {
@@ -357,8 +359,11 @@ fun PosScreen() {
         success = null
         lastReceipt = null
         showPreview = false
+        search = ""
+        categoryId = null
         idempotencyKey = UUID.randomUUID().toString()
         stage = PosStage.PRODUCTS
+        scope.launch { loadProducts() }
     }
 
     fun checkout(confirmedDue: Boolean = false) {
@@ -550,8 +555,17 @@ fun PosScreen() {
                         ReceiptExtraCharge(it.first, it.second)
                     }
                 )
+                // Refresh for the next sale: clear cart/customer/discount/
+                // charges/search and reload the grid (stock + prices).
+                // Receipt/WhatsApp use the snapshots above, so clearing the
+                // customer here does not affect the success screen.
                 cart.clear()
                 extraCharges.clear()
+                customerId = null
+                customerName = "Walk-in Customer"
+                customerPhone = null
+                search = ""
+                categoryId = null
                 payments.clear()
                 payments.add(PaymentRow(id = nextPaymentId++, method = 1, chequeDate = todayIso()))
                 orderDiscount = ""
@@ -561,8 +575,10 @@ fun PosScreen() {
                 walkingPhone = ""
                 walkingEmail = ""
                 saleDate = todayIso()
+                applyTax = posConfig?.b("tax_enabled") == true
                 idempotencyKey = UUID.randomUUID().toString()
                 stage = PosStage.SUCCESS
+                loadProducts()
             } catch (e: Exception) {
                 // Keep the same idempotency key so a retry cannot double-charge.
                 checkoutError = e.message ?: "Checkout failed. Please try again."
@@ -779,8 +795,9 @@ fun PosScreen() {
             product = product,
             variants = pickerVariants,
             onPick = { variant ->
-                cart.addCartItem(cartItemFrom(product, variant))
-                showMsg("Added ${product.s("name") ?: "product"}", false)
+                val capMsg = cart.addCartItem(cartItemFrom(product, variant))
+                if (capMsg != null) showMsg(capMsg, true)
+                else showMsg("Added ${product.s("name") ?: "product"}", false)
                 pickerProduct = null
             },
             onDismiss = { pickerProduct = null }
@@ -793,10 +810,10 @@ fun PosScreen() {
                 cat.i("id").takeIf { it > 0 }?.let { it to (cat.s("name") ?: "-") }
             },
             onAddToCart = { item, msg ->
-                cart.addCartItem(item)
+                val capMsg = cart.addCartItem(item)
                 cartExpanded = true
                 showQuickAdd = false
-                showMsg(msg, false)
+                if (capMsg != null) showMsg(capMsg, true) else showMsg(msg, false)
                 if (!item.isCustom) scope.launch { loadProducts() }
             },
             onDismiss = { showQuickAdd = false }
@@ -1513,8 +1530,21 @@ fun CartLine(
     compact: Boolean = false
 ) {
     var showEdit by remember { mutableStateOf(false) }
+    var capWarning by remember(item.key) { mutableStateOf<String?>(null) }
+    fun cappedQty(q: Double): Double {
+        val cap = item.stockCap
+        return if (!item.isCustom && cap != null && q > cap) {
+            capWarning = "Only ${qty(cap)} in stock"
+            cap
+        } else {
+            if (cap == null || q < cap) capWarning = null
+            q
+        }
+    }
     if (showEdit) {
         var description by remember { mutableStateOf(item.productName) }
+        var qtyText by remember { mutableStateOf(fmtInput(item.qty)) }
+        var editError by remember { mutableStateOf<String?>(null) }
         var price by remember { mutableStateOf(fmtInput(item.unitPrice)) }
         var discType by remember { mutableStateOf(item.discountType) }
         var discValue by remember { mutableStateOf(fmtInput(item.discountValue)) }
@@ -1529,6 +1559,17 @@ fun CartLine(
                         FormField("Description", description, { description = it })
                         Spacer(Modifier.height(10.dp))
                     }
+                    AmountField("Quantity", qtyText, { qtyText = it })
+                    if (!item.isCustom && item.stockCap != null) {
+                        Text(
+                            "Only ${qty(item.stockCap)} in stock",
+                            color = Grey, fontSize = 12.sp
+                        )
+                    }
+                    if (editError != null) {
+                        Text(editError!!, color = Red, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    Spacer(Modifier.height(10.dp))
                     AmountField("Unit price (Rs.)", price, { price = it })
                     if (!item.isCustom) {
                     Spacer(Modifier.height(10.dp))
@@ -1551,8 +1592,22 @@ fun CartLine(
             },
             confirmButton = {
                 Button(onClick = {
+                    val newQty = parseAmount(qtyText)
+                    val cap = item.stockCap
+                    if (newQty <= 0) {
+                        editError = "Enter a quantity above 0."
+                        return@Button
+                    }
+                    if (!item.isCustom && cap != null && newQty > cap) {
+                        editError = "Only ${qty(cap)} in stock"
+                        qtyText = fmtInput(cap)
+                        return@Button
+                    }
                     onUpdate(
                         item.copy(
+                            qty = newQty,
+                            serials = item.serials.take(newQty.toInt().coerceAtLeast(0)),
+                            serialIds = item.serialIds.take(newQty.toInt().coerceAtLeast(0)),
                             productName = if (item.isCustom) {
                                 description.trim().ifBlank { item.productName }
                             } else item.productName,
@@ -1600,11 +1655,18 @@ fun CartLine(
                     maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
             }
+            if (capWarning != null) {
+                Text(
+                    capWarning!!, color = Red, fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false
+                )
+            }
             Spacer(Modifier.height(4.dp))
             // Row 2: qty stepper + unit price / line total + edit/delete
             Row(verticalAlignment = Alignment.CenterVertically) {
                 QtyStepper(item.qty, { q ->
-                    if (q <= 0) onRemove() else onUpdate(item.copy(qty = q, serials = item.serials.take(q.toInt().coerceAtLeast(0)), serialIds = item.serialIds.take(q.toInt().coerceAtLeast(0))))
+                    val capped = cappedQty(q)
+                    if (capped <= 0) onRemove() else onUpdate(item.copy(qty = capped, serials = item.serials.take(capped.toInt().coerceAtLeast(0)), serialIds = item.serialIds.take(capped.toInt().coerceAtLeast(0))))
                 })
                 Column(
                     Modifier.weight(1f).padding(end = 2.dp),
@@ -1711,14 +1773,22 @@ fun CartLine(
                     )
                 }
             }
+            if (capWarning != null) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    capWarning!!, color = Red, fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false
+                )
+            }
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 QtyStepper(item.qty, { q ->
-                    if (q <= 0) onRemove() else onUpdate(
+                    val capped = cappedQty(q)
+                    if (capped <= 0) onRemove() else onUpdate(
                         item.copy(
-                            qty = q,
-                            serials = item.serials.take(q.toInt().coerceAtLeast(0)),
-                            serialIds = item.serialIds.take(q.toInt().coerceAtLeast(0))
+                            qty = capped,
+                            serials = item.serials.take(capped.toInt().coerceAtLeast(0)),
+                            serialIds = item.serialIds.take(capped.toInt().coerceAtLeast(0))
                         )
                     )
                 })

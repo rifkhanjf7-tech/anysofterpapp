@@ -54,7 +54,10 @@ data class CartItem(
     /** Quick Sale line: no product behind it (productId 0), description is
      *  [productName]; sent to checkout as custom_items[], never merged. */
     val isCustom: Boolean = false,
-    val customId: Long = 0L
+    val customId: Long = 0L,
+    /** Available stock cap for this variant (serial count when
+     *  serial-tracked). Null = no cap (quick sale / digital / unknown). */
+    val stockCap: Double? = null
 ) {
     val key: String
         get() = if (isCustom) "custom/$customId" else "$productId/${variantId ?: 0}"
@@ -91,23 +94,35 @@ fun discountAmountFor(base: Double, type: String, value: Double): Double {
     return amt.coerceIn(0.0, base)
 }
 
-/** Add to cart, merging with an existing line for the same variant. */
-fun MutableList<CartItem>.addCartItem(item: CartItem) {
+/**
+ * Add to cart, merging with an existing line for the same variant.
+ * Qty is capped at available stock; returns "Only X in stock" when the
+ * cap stopped the add (fully or partly), else null. Quick sale / custom
+ * lines are exempt.
+ */
+fun MutableList<CartItem>.addCartItem(item: CartItem): String? {
     if (item.isCustom) {
         add(item)
-        return
+        return null
     }
     val idx = indexOfFirst { !it.isCustom && it.key == item.key }
+    val cap = item.stockCap ?: if (idx >= 0) this[idx].stockCap else null
     if (idx >= 0) {
         val old = this[idx]
+        val wanted = old.qty + item.qty
+        val newQty = if (cap != null) wanted.coerceAtMost(cap) else wanted
         this[idx] = old.copy(
-            qty = old.qty + item.qty,
+            qty = newQty,
+            stockCap = cap,
             serialIds = (old.serialIds + item.serialIds).distinct(),
             serials = (old.serials + item.serials).distinct()
         )
-    } else {
-        add(item)
+        return if (cap != null && wanted > cap) "Only ${qty(cap)} in stock" else null
     }
+    if (cap != null && cap <= 0) return "Only 0 in stock"
+    val capped = if (cap != null && item.qty > cap) item.copy(qty = cap) else item
+    add(capped)
+    return if (cap != null && item.qty > cap) "Only ${qty(cap)} in stock" else null
 }
 
 fun cartItemFrom(product: JSONObject, variant: JSONObject?): CartItem {
@@ -122,6 +137,16 @@ fun cartItemFrom(product: JSONObject, variant: JSONObject?): CartItem {
     val matchedStatus = matched?.s("status") ?: variant?.s("serial_status")
     val usable = matchedText != null &&
         (matchedStatus == null || matchedStatus.equals("AVAILABLE", true))
+    // Stock cap: variant stock, or available serial count when the
+    // variant is serial-tracked. Digital products are exempt.
+    val stockCap: Double? = when {
+        product.b("is_digital") -> null
+        variant != null && variant.i("serial_count") > 0 ->
+            minOf(variant.d("stock"), variant.i("available_serial_count").toDouble())
+        variant != null -> variant.d("stock")
+        product.has("stock") -> product.d("stock")
+        else -> null
+    }
     return CartItem(
         productId = product.i("id"),
         variantId = variant?.i("id")?.takeIf { it > 0 },
@@ -131,7 +156,8 @@ fun cartItemFrom(product: JSONObject, variant: JSONObject?): CartItem {
         qty = 1.0,
         unitPrice = price,
         serialIds = if (usable && matchedId != null) listOf(matchedId) else emptyList(),
-        serials = if (usable && matchedText != null) listOf(matchedText) else emptyList()
+        serials = if (usable && matchedText != null) listOf(matchedText) else emptyList(),
+        stockCap = stockCap
     )
 }
 
