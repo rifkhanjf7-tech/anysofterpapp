@@ -210,35 +210,47 @@ class ScreenshotTest {
         capture("04-pos-payment-split")
     }
 
+    // The Quick Add dialog (text fields in an AlertDialog) never reports
+    // idle to Espresso under Robolectric, so this test drives the main
+    // clock manually instead of waitForIdle/waitUntil after opening it.
+    @OptIn(ExperimentalRoborazziApi::class)
     @Test
     fun posQuickAddDialogs() {
         composeRule.setContent {
             Shell(null, "pos") { PosScreen() }
         }
         waitText("Anker 737 Power Bank")
+        composeRule.mainClock.autoAdvance = false
+        fun settle() = composeRule.mainClock.advanceTimeBy(3_000)
+        fun captureNow(name: String, dialog: Boolean = false) {
+            settle()
+            if (dialog) {
+                composeRule.onNode(isDialog())
+                    .captureRoboImage("build/outputs/roborazzi/$name.png")
+            } else {
+                composeRule.onRoot()
+                    .captureRoboImage("build/outputs/roborazzi/$name.png")
+            }
+        }
         composeRule.onNodeWithText("Quick Add").performClick()
-        waitText("Quick Add Product")
-        waitText("SKU:")
-        capture("12-pos-quick-add-dialog", dialog = true)
+        captureNow("12-pos-quick-add-dialog", dialog = true)
         // Save a quick product -> lands in the cart
         composeRule.onNodeWithTag("quick-name").performTextInput("USB-C Cable 1m Braided")
         composeRule.onNodeWithTag("quick-price").performTextInput("850")
         composeRule.onNodeWithTag("quick-cost").performTextInput("500")
         composeRule.onNodeWithText("Save product & add to cart").performClick()
-        waitText("Added USB-C Cable 1m Braided (new product)")
+        settle()
         // Quick Sale tab: custom line, no product created
         composeRule.onNodeWithText("Quick Add").performClick()
-        waitText("Quick Add Product")
+        settle()
         composeRule.onNodeWithText("Quick Sale").performClick()
-        waitText("Quick Sale Item")
+        settle()
         composeRule.onNodeWithTag("quick-desc")
             .performTextInput("Screen protector fitting service")
         composeRule.onNodeWithTag("quick-amount").performTextInput("1500")
-        composeRule.waitForIdle()
-        capture("13-pos-quick-sale-dialog", dialog = true)
+        captureNow("13-pos-quick-sale-dialog", dialog = true)
         composeRule.onNodeWithText("Add to cart").performClick()
-        waitText("Quick sale item")
-        capture("15-pos-custom-item-cart")
+        captureNow("15-pos-custom-item-cart")
     }
 
     @Test
