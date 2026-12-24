@@ -870,8 +870,8 @@ fun PosScreen() {
                                                 )
                                             } else {
                                                 Text(
-                                                    "\u25cf Stock: ${qty(p.d("stock"))}" +
-                                                        if (inCart > 0) " \u00b7 Cart: ${qty(inCart)}" else "",
+                                                    "\u25cf Stock ${qty(p.d("stock"))}" +
+                                                        if (inCart > 0) " \u00b7 Cart ${qty(inCart)}" else "",
                                                     color = if (p.d("stock") > 0) Green else Red,
                                                     fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
                                                     maxLines = 1, overflow = TextOverflow.Ellipsis,

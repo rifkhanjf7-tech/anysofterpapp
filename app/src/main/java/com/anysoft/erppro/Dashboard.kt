@@ -149,8 +149,9 @@ fun DashboardScreen(
                     item {
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             StatCard(
-                                "Today's Purchases", rs(d.d("today_purchase")),
+                                "Purchases", rs(d.d("today_purchase")),
                                 Modifier.weight(1f),
+                                sub = "Today",
                                 icon = Icons.Filled.ShoppingBag
                             )
                             StatCard(
