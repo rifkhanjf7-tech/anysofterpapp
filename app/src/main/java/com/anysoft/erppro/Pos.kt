@@ -1352,7 +1352,7 @@ fun PosScreen() {
                 }
                 if (showOptions) {
                     Column(
-                        Modifier.fillMaxWidth().heightIn(max = 240.dp).verticalScroll(rememberScrollState()),
+                        Modifier.fillMaxWidth().heightIn(max = 185.dp).verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Spacer(Modifier.height(4.dp))

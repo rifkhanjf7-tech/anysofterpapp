@@ -66,7 +66,7 @@ fun ServiceGridCard(
     onAdd: () -> Unit,
     onEdit: () -> Unit
 ) {
-    AppCard(modifier = Modifier.height(132.dp), onClick = onAdd) {
+    AppCard(modifier = Modifier.height(152.dp), onClick = onAdd) {
         Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
@@ -80,7 +80,7 @@ fun ServiceGridCard(
                 }
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    "Service" + if (inCartQty > 0) " · Cart ${qty(inCartQty)}" else "",
+                    if (inCartQty > 0) "Cart ${qty(inCartQty)}" else "Service",
                     color = Blue, fontSize = 10.sp, fontWeight = FontWeight.SemiBold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
