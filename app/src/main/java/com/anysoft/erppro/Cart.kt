@@ -416,25 +416,20 @@ fun ProductSuggestions(
                                     maxLines = 1, overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                StockBadge(product.d("stock"))
-                                if (showCost && product.d("cost_price") > 0) {
-                                    Text(
-                                        "Cost ${rs(product.d("cost_price"))}",
-                                        color = Grey, fontSize = 12.sp,
-                                        maxLines = 1, softWrap = false
-                                    )
-                                }
-                            }
+                            StockBadge(product.d("stock"))
                         }
                         Column(horizontalAlignment = Alignment.End) {
                             Text(
                                 rs(product.d("price")), fontWeight = FontWeight.Bold,
                                 color = Blue, maxLines = 1, softWrap = false
                             )
+                            if (showCost && product.d("cost_price") > 0) {
+                                Text(
+                                    "Cost ${rs(product.d("cost_price"))}",
+                                    color = Grey, fontSize = 11.sp,
+                                    maxLines = 1, softWrap = false
+                                )
+                            }
                             Text("Tap to add", color = Grey, fontSize = 11.sp)
                         }
                     }

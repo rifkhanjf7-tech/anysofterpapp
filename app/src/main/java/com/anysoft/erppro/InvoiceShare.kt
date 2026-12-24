@@ -265,7 +265,7 @@ fun renderInvoiceBitmap(doc: InvoiceDoc): Bitmap {
     if (doc.paid != null) height += 52f
     if (doc.due > 0) height += 52f
     if (doc.validUntil != null) height += 52f
-    height += 170f // footer
+    height += 300f // footer (header contact lines push content down)
 
     val bitmap = Bitmap.createBitmap(width, height.toInt(), Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)

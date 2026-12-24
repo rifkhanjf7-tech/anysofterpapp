@@ -116,7 +116,8 @@ fun ReportsScreen() {
                         Text(
                             label,
                             color = if (tab == idx) Blue else Grey,
-                            fontWeight = if (tab == idx) FontWeight.Bold else FontWeight.Normal
+                            fontWeight = if (tab == idx) FontWeight.Bold else FontWeight.Normal,
+                            fontSize = 13.sp, maxLines = 1, softWrap = false
                         )
                     }
                 )
