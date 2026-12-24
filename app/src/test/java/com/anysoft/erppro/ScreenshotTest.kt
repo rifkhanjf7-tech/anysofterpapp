@@ -210,48 +210,71 @@ class ScreenshotTest {
         capture("04-pos-payment-split")
     }
 
+    // Text fields inside an AlertDialog keep Espresso non-idle under
+    // Robolectric (cursor/IME in the dialog window), so this test pauses
+    // the compose clock, unregisters idling resources, and settles the
+    // main looper manually instead of waitForIdle/waitUntil.
+    @OptIn(ExperimentalRoborazziApi::class)
     @Test
     fun posQuickAddDialogs() {
         val added = mutableListOf<CartItem>()
-        composeRule.setContent {
-            Shell(null, "pos") {
-                QuickAddDialog(
-                    categories = listOf(
-                        1 to "Audio & Sound", 2 to "Computer Components",
-                        3 to "Phones & Tablets", 4 to "Accessories"
-                    ),
-                    onAddToCart = { item, _ -> added.add(item) },
-                    onDismiss = {}
-                )
+        val registry = androidx.test.espresso.IdlingRegistry.getInstance()
+        val idling = registry.resources.toList()
+        composeRule.mainClock.autoAdvance = false
+        try {
+            idling.forEach { registry.unregister(it) }
+            fun settle() {
+                repeat(6) {
+                    org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+                        .idleFor(500, java.util.concurrent.TimeUnit.MILLISECONDS)
+                }
             }
+            composeRule.setContent {
+                Shell(null, "pos") {
+                    QuickAddDialog(
+                        categories = listOf(
+                            1 to "Audio & Sound", 2 to "Computer Components",
+                            3 to "Phones & Tablets", 4 to "Accessories"
+                        ),
+                        onAddToCart = { item, _ -> added.add(item) },
+                        onDismiss = {}
+                    )
+                }
+            }
+            settle()
+            composeRule.onNode(isDialog())
+                .captureRoboImage("build/outputs/roborazzi/12-pos-quick-add-dialog.png")
+            // Save a quick product -> callback receives the created line
+            composeRule.onNodeWithTag("quick-name")
+                .performTextInput("USB-C Cable 1m Braided")
+            composeRule.onNodeWithTag("quick-price").performTextInput("850")
+            composeRule.onNodeWithTag("quick-cost").performTextInput("500")
+            settle()
+            composeRule.onNodeWithText("Save product & add to cart").performClick()
+            settle()
+            check(added.isNotEmpty() && added[0].productId == 99 && !added[0].isCustom) {
+                "quick product not added: $added"
+            }
+            // Quick Sale tab: custom line, no product created
+            composeRule.onNodeWithText("Quick Sale").performClick()
+            settle()
+            composeRule.onNodeWithTag("quick-desc")
+                .performTextInput("Screen protector fitting service")
+            composeRule.onNodeWithTag("quick-amount").performTextInput("1500")
+            settle()
+            composeRule.onNode(isDialog())
+                .captureRoboImage("build/outputs/roborazzi/13-pos-quick-sale-dialog.png")
+            composeRule.onNodeWithText("Add to cart").performClick()
+            settle()
+            check(
+                added.size == 2 && added[1].isCustom &&
+                    added[1].productName == "Screen protector fitting service" &&
+                    added[1].unitPrice == 1500.0
+            ) { "quick sale item not added: $added" }
+        } finally {
+            idling.forEach { registry.register(it) }
+            composeRule.mainClock.autoAdvance = true
         }
-        waitText("Quick Add Product")
-        waitText("SKU:")
-        capture("12-pos-quick-add-dialog", dialog = true)
-        // Save a quick product -> callback receives the created product line
-        composeRule.onNodeWithTag("quick-name").performTextInput("USB-C Cable 1m Braided")
-        composeRule.onNodeWithTag("quick-price").performTextInput("850")
-        composeRule.onNodeWithTag("quick-cost").performTextInput("500")
-        composeRule.onNodeWithText("Save product & add to cart").performClick()
-        composeRule.waitUntil(timeoutMillis = 10_000) { added.isNotEmpty() }
-        check(added[0].productId == 99 && !added[0].isCustom) {
-            "quick product not added: $added"
-        }
-        // Quick Sale tab: custom line, no product created
-        composeRule.onNodeWithText("Quick Sale").performClick()
-        waitText("Quick Sale Item")
-        composeRule.onNodeWithTag("quick-desc")
-            .performTextInput("Screen protector fitting service")
-        composeRule.onNodeWithTag("quick-amount").performTextInput("1500")
-        composeRule.waitForIdle()
-        capture("13-pos-quick-sale-dialog", dialog = true)
-        composeRule.onNodeWithText("Add to cart").performClick()
-        composeRule.waitUntil(timeoutMillis = 10_000) { added.size == 2 }
-        check(
-            added[1].isCustom &&
-                added[1].productName == "Screen protector fitting service" &&
-                added[1].unitPrice == 1500.0
-        ) { "quick sale item not added: $added" }
     }
 
     @Test
