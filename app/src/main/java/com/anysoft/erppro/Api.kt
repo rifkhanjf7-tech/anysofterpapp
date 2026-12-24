@@ -230,14 +230,18 @@ object Api {
      * Multipart image upload (API 2.5): POST products/{id}/image with the
      * file in the "image" field. Returns the envelope data (product detail).
      */
-    suspend fun uploadImageRoute(route: String, bytes: ByteArray, filename: String, mime: String): Any =
+    suspend fun uploadImageRoute(
+        route: String, bytes: ByteArray, filename: String, mime: String,
+        formFields: Map<String, String> = emptyMap()
+    ): Any =
         withContext(Dispatchers.IO) {
-            val body = MultipartBody.Builder().setType(MultipartBody.FORM)
+            val multipart = MultipartBody.Builder().setType(MultipartBody.FORM)
                 .addFormDataPart(
                     "image", filename,
                     bytes.toRequestBody(mime.toMediaType())
                 )
-                .build()
+            formFields.forEach { (key, value) -> multipart.addFormDataPart(key, value) }
+            val body = multipart.build()
             val builder = Request.Builder().url(base() + "?route=$route")
                 .header("Accept", "application/json")
                 .post(body)

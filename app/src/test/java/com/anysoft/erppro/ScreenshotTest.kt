@@ -322,6 +322,40 @@ class ScreenshotTest {
     }
 
     @Test
+    fun variantImagePicker() {
+        composeRule.setContent {
+            Shell("Add Product", "products", back = true) {
+                androidx.compose.foundation.layout.Column(
+                    Modifier.padding(16.dp)
+                ) {
+                    AppCard {
+                        androidx.compose.foundation.layout.Column(
+                            verticalArrangement =
+                                androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text("Variant 1", fontWeight = FontWeight.Bold, color = Ink)
+                            Text("Variant image", fontWeight = FontWeight.SemiBold, color = Ink)
+                            ImagePickerRow(
+                                pickedBitmap = null,
+                                existingImageUrl = null,
+                                removed = false,
+                                onGallery = {}, onCamera = {}, onRemove = {},
+                                previewSize = 64.dp
+                            )
+                            Text(
+                                "Add a photo for this variant from gallery or camera.",
+                                color = Grey, fontSize = 12.sp
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        waitText("Variant image")
+        capture("16-product-variant-image")
+    }
+
+    @Test
     fun saleDetailsAndInvoicePreview() {
         composeRule.setContent {
             Shell("Sale Details", "sales", back = true) {

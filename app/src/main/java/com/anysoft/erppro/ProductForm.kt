@@ -3,6 +3,9 @@
 package com.anysoft.erppro
 
 import android.graphics.Bitmap
+import android.content.ClipData
+import android.content.Context
+import android.content.Intent
 import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -75,6 +78,9 @@ data class VariantDraft(
     val mfgDate: String = "",
     val expiryDate: String = "",
     val imageUrl: String? = null,
+    val imagePath: String? = null,
+    val pickedBitmap: Bitmap? = null,
+    val removeImage: Boolean = false,
     /** Serial/IMEI units for this variant (one per unit of stock). */
     val serials: List<String> = emptyList(),
     /** Serials already SOLD/RETURNED on the server: shown locked. */
@@ -99,6 +105,75 @@ suspend fun loadLookup(route: String, vararg nameKeys: String): List<Pair<Int, S
     } catch (e: Exception) {
         emptyList()
     }
+
+/**
+ * TakePicture with explicit URI grants. Some OEM camera apps (Honor
+ * MagicOS) fail to write to the FileProvider URI without the grant flags
+ * + ClipData on the intent; the manifest <queries> entry is also required
+ * on Android 11+ for IMAGE_CAPTURE to resolve at all.
+ */
+private class GrantedTakePicture : ActivityResultContracts.TakePicture() {
+    override fun createIntent(context: Context, input: Uri): Intent =
+        super.createIntent(context, input).apply {
+            clipData = ClipData.newRawUri("product photo", input)
+            addFlags(
+                Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+            )
+        }
+}
+
+@Composable
+internal fun ImagePickerRow(
+    pickedBitmap: Bitmap?,
+    existingImageUrl: String?,
+    removed: Boolean,
+    onGallery: () -> Unit,
+    onCamera: () -> Unit,
+    onRemove: () -> Unit,
+    previewSize: androidx.compose.ui.unit.Dp = 84.dp
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        when {
+            pickedBitmap != null && !removed -> Image(
+                bitmap = pickedBitmap.asImageBitmap(),
+                contentDescription = "Picked image",
+                modifier = Modifier.size(previewSize)
+                    .clip(RoundedCornerShape(14.dp)).background(BlueLight),
+                contentScale = ContentScale.Crop
+            )
+            existingImageUrl != null && !removed ->
+                NetworkImage(existingImageUrl, previewSize, 14.dp)
+            else -> Box(
+                Modifier.size(previewSize).clip(RoundedCornerShape(14.dp))
+                    .background(BlueLight),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Filled.PhotoLibrary, contentDescription = null, tint = Blue)
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = onGallery) {
+                Icon(Icons.Filled.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Gallery", fontWeight = FontWeight.Bold)
+            }
+            OutlinedButton(onClick = onCamera) {
+                Icon(Icons.Filled.PhotoCamera, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Camera", fontWeight = FontWeight.Bold)
+            }
+            if (pickedBitmap != null || (existingImageUrl != null && !removed)) {
+                OutlinedButton(onClick = onRemove) {
+                    Icon(Icons.Filled.Delete, contentDescription = null, modifier = Modifier.size(18.dp), tint = Red)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Remove", fontWeight = FontWeight.Bold, color = Red)
+                }
+            }
+        }
+    }
+}
 
 @Composable
 fun ProductFormScreen(productId: Int?, onSaved: () -> Unit) {
@@ -128,19 +203,34 @@ fun ProductFormScreen(productId: Int?, onSaved: () -> Unit) {
     var pickedBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var removeImage by remember { mutableStateOf(false) }
     val context = LocalContext.current
+    val variants = remember { mutableStateListOf(VariantDraft(name = "Default")) }
+
+    // Which image is being picked: null = product, else variant index.
+    var pendingImageTarget by remember { mutableStateOf<Int?>(null) }
 
     fun onImagePicked(uri: Uri?) {
         if (uri == null) return
-        pickedImage = uri
-        removeImage = false
-        pickedBitmap = try {
+        val bmp = try {
             context.contentResolver.openInputStream(uri)?.use {
                 BitmapFactory.decodeStream(it)
             }
         } catch (e: Exception) {
             null
         }
-        if (pickedBitmap == null) error = "Could not read that image. Pick another photo."
+        if (bmp == null) {
+            error = "Could not read that image. Pick another photo."
+            return
+        }
+        val target = pendingImageTarget
+        if (target == null) {
+            pickedImage = uri
+            removeImage = false
+            pickedBitmap = bmp
+        } else if (target in variants.indices) {
+            variants[target] = variants[target].copy(
+                pickedBitmap = bmp, removeImage = false
+            )
+        }
     }
 
     val galleryLauncher = rememberLauncherForActivityResult(
@@ -148,26 +238,34 @@ fun ProductFormScreen(productId: Int?, onSaved: () -> Unit) {
     ) { uri -> onImagePicked(uri) }
     var cameraUri by remember { mutableStateOf<Uri?>(null) }
     val cameraLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.TakePicture()
+        GrantedTakePicture()
     ) { ok -> if (ok) onImagePicked(cameraUri) }
 
-    fun launchCamera() {
+    fun launchGallery(target: Int?) {
+        pendingImageTarget = target
+        galleryLauncher.launch(
+            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+        )
+    }
+
+    fun launchCamera(target: Int? = null) {
+        pendingImageTarget = target
         try {
             val dir = File(context.cacheDir, "images").apply { mkdirs() }
             val file = File(dir, "product_${System.currentTimeMillis()}.jpg")
+            file.createNewFile()
             val uri = FileProvider.getUriForFile(
                 context, context.packageName + ".fileprovider", file
             )
             cameraUri = uri
             cameraLauncher.launch(uri)
         } catch (e: Exception) {
-            error = "Camera is not available on this device. Use Gallery instead."
+            error = "Camera app could not open on this device. Use Gallery instead."
         }
     }
 
-    /** Picked image as JPEG bytes, scaled to max 1000px like the web upload. */
-    fun pickedImageJpeg(): ByteArray? {
-        val bmp = pickedBitmap ?: return null
+    /** Bitmap as JPEG bytes, scaled to max 1000px like the web upload. */
+    fun bitmapJpeg(bmp: Bitmap): ByteArray {
         val scale = if (bmp.width > 1000) 1000f / bmp.width else 1f
         val scaled = if (scale < 1f) {
             Bitmap.createScaledBitmap(
@@ -178,10 +276,11 @@ fun ProductFormScreen(productId: Int?, onSaved: () -> Unit) {
         scaled.compress(Bitmap.CompressFormat.JPEG, 85, out)
         return out.toByteArray()
     }
+
+    fun pickedImageJpeg(): ByteArray? = pickedBitmap?.let { bitmapJpeg(it) }
     var categories by remember { mutableStateOf<List<Pair<Int, String>>>(emptyList()) }
     var brands by remember { mutableStateOf<List<Pair<Int, String>>>(emptyList()) }
     var units by remember { mutableStateOf<List<Pair<Int, String>>>(emptyList()) }
-    val variants = remember { mutableStateListOf(VariantDraft(name = "Default")) }
     val scope = rememberCoroutineScope()
 
     val scanBarcode = rememberBarcodeScanner(
@@ -304,7 +403,11 @@ fun ProductFormScreen(productId: Int?, onSaved: () -> Unit) {
                                 warrantyDays = fmtInput(v.d("warranty_days")),
                                 mfgDate = v.s("mfg_date") ?: "",
                                 expiryDate = v.s("expiry_date") ?: "",
-                                imageUrl = v.s("image_url"),
+                                // image_url falls back to product image on the
+                                // server; only show it as the variant's own
+                                // image when image_path is set.
+                                imageUrl = if (v.s("image_path") != null) v.s("image_url") else null,
+                                imagePath = v.s("image_path"),
                                 serials = serialRows.mapNotNull {
                                     it.s("imei_serial") ?: it.s("serial")
                                 },
@@ -426,7 +529,8 @@ fun ProductFormScreen(productId: Int?, onSaved: () -> Unit) {
                             " Open the product and save again to retry."
                         return@launch
                     }
-                } else if (removeImage && productId != null && existingImageUrl != null) {
+                }
+                if (jpeg == null && removeImage && productId != null && existingImageUrl != null) {
                     try {
                         val route = "products/$productId/image" +
                             (existingImagePath?.let { "&image_path=" + enc(it) } ?: "")
@@ -435,6 +539,45 @@ fun ProductFormScreen(productId: Int?, onSaved: () -> Unit) {
                         error = "Product saved, but removing the image failed: " +
                             (e.message ?: "unknown error")
                         return@launch
+                    }
+                }
+                // Variant images: upload each picked one with its variant_id,
+                // remove flagged existing ones (API 2.5 image endpoint).
+                if (savedId > 0 && variants.any { it.pickedBitmap != null || it.removeImage }) {
+                    var savedVariantIds = objOf(saved).arr("variants")
+                        .map { it.i("id") }
+                    if (savedVariantIds.isEmpty() || savedVariantIds.any { it <= 0 }) {
+                        savedVariantIds = try {
+                            objOf(Api.getRoute("products/$savedId")).arr("variants")
+                                .map { it.i("id") }
+                        } catch (e: Exception) {
+                            emptyList()
+                        }
+                    }
+                    variants.forEachIndexed { idx, v ->
+                        val variantId = v.id
+                            ?: savedVariantIds.getOrNull(idx)?.takeIf { it > 0 }
+                        try {
+                            when {
+                                v.pickedBitmap != null && variantId != null ->
+                                    Api.uploadImageRoute(
+                                        "products/$savedId/image",
+                                        bitmapJpeg(v.pickedBitmap!!),
+                                        "variant.jpg", "image/jpeg",
+                                        mapOf("variant_id" to variantId.toString())
+                                    )
+                                v.removeImage && v.imagePath != null ->
+                                    Api.deleteRoute(
+                                        "products/$savedId/image&image_path=" +
+                                            enc(v.imagePath)
+                                    )
+                            }
+                        } catch (e: Exception) {
+                            error = "Product saved, but variant ${idx + 1} image " +
+                                "failed: " + (e.message ?: "unknown error") +
+                                " Open the product and save again to retry."
+                            return@launch
+                        }
                     }
                 }
                 onSaved()
@@ -470,70 +613,18 @@ fun ProductFormScreen(productId: Int?, onSaved: () -> Unit) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     FormField("Product name *", name, { name = it })
                     Text("Product image", fontWeight = FontWeight.SemiBold, color = Ink)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        val bmp = pickedBitmap
-                        when {
-                            bmp != null && !removeImage -> Image(
-                                bitmap = bmp.asImageBitmap(),
-                                contentDescription = "Picked product image",
-                                modifier = Modifier.size(84.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(BlueLight),
-                                contentScale = ContentScale.Crop
-                            )
-                            existingImageUrl != null && !removeImage ->
-                                NetworkImage(existingImageUrl, 84.dp, 14.dp)
-                            else -> Box(
-                                Modifier.size(84.dp).clip(RoundedCornerShape(14.dp))
-                                    .background(BlueLight),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    Icons.Filled.PhotoLibrary,
-                                    contentDescription = null, tint = Blue
-                                )
-                            }
+                    ImagePickerRow(
+                        pickedBitmap = pickedBitmap,
+                        existingImageUrl = existingImageUrl,
+                        removed = removeImage,
+                        onGallery = { launchGallery(null) },
+                        onCamera = { launchCamera(null) },
+                        onRemove = {
+                            pickedImage = null
+                            pickedBitmap = null
+                            if (existingImageUrl != null) removeImage = true
                         }
-                        Spacer(Modifier.width(12.dp))
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(onClick = {
-                                galleryLauncher.launch(
-                                    PickVisualMediaRequest(
-                                        ActivityResultContracts.PickVisualMedia.ImageOnly
-                                    )
-                                )
-                            }) {
-                                Icon(
-                                    Icons.Filled.PhotoLibrary, contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                Text("Gallery", fontWeight = FontWeight.Bold)
-                            }
-                            OutlinedButton(onClick = { launchCamera() }) {
-                                Icon(
-                                    Icons.Filled.PhotoCamera, contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                Text("Camera", fontWeight = FontWeight.Bold)
-                            }
-                            if (pickedImage != null || (existingImageUrl != null && !removeImage)) {
-                                OutlinedButton(onClick = {
-                                    pickedImage = null
-                                    pickedBitmap = null
-                                    if (existingImageUrl != null) removeImage = true
-                                }) {
-                                    Icon(
-                                        Icons.Filled.Delete, contentDescription = null,
-                                        modifier = Modifier.size(18.dp), tint = Red
-                                    )
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Remove", fontWeight = FontWeight.Bold, color = Red)
-                                }
-                            }
-                        }
-                    }
+                    )
                     Text(
                         when {
                             pickedImage != null -> "New image will upload when you save."
@@ -654,6 +745,30 @@ fun ProductFormScreen(productId: Int?, onSaved: () -> Unit) {
                         }
                     }
                     FormField("Variant name", v.name, { variants[idx] = v.copy(name = it) })
+                    Text("Variant image", fontWeight = FontWeight.SemiBold, color = Ink)
+                    ImagePickerRow(
+                        pickedBitmap = v.pickedBitmap,
+                        existingImageUrl = v.imageUrl,
+                        removed = v.removeImage,
+                        onGallery = { launchGallery(idx) },
+                        onCamera = { launchCamera(idx) },
+                        onRemove = {
+                            variants[idx] = variants[idx].copy(
+                                pickedBitmap = null,
+                                removeImage = variants[idx].imageUrl != null
+                            )
+                        },
+                        previewSize = 64.dp
+                    )
+                    Text(
+                        when {
+                            v.pickedBitmap != null -> "New variant image will upload when you save."
+                            v.removeImage -> "Variant image will be removed when you save."
+                            v.imageUrl != null -> "Current variant image. Pick a new one to replace it."
+                            else -> "Add a photo for this variant from gallery or camera."
+                        },
+                        color = Grey, fontSize = 12.sp
+                    )
                     FormField(
                         "SKU", v.sku,
                         { variants[idx] = v.copy(sku = it, barcode = it) },
