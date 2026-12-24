@@ -4,7 +4,6 @@ package com.anysoft.erppro
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -270,33 +269,38 @@ fun QuickAddDialog(
                             fontWeight = FontWeight.SemiBold
                         )
                         Spacer(Modifier.height(6.dp))
-                        Row(
-                            Modifier.fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            (listOf<Pair<Int?, String>>(null to "No category") +
-                                categories.map { it.first as Int? to it.second }
-                                ).forEach { (id, label) ->
-                                val selected = categoryId == id
-                                Box(
-                                    Modifier.height(38.dp)
-                                        .background(
-                                            if (selected) Blue else BlueLight,
-                                            RoundedCornerShape(19.dp)
+                        (listOf<Pair<Int?, String>>(null to "No category") +
+                            categories.map { it.first as Int? to it.second }
+                            ).chunked(2).forEach { rowOptions ->
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                rowOptions.forEach { (id, label) ->
+                                    val selected = categoryId == id
+                                    Box(
+                                        Modifier.weight(1f).height(38.dp)
+                                            .background(
+                                                if (selected) Blue else BlueLight,
+                                                RoundedCornerShape(19.dp)
+                                            )
+                                            .clickable { categoryId = id }
+                                            .padding(horizontal = 10.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            label,
+                                            color = if (selected) Color.White else Blue,
+                                            fontWeight = FontWeight.Bold, fontSize = 13.sp,
+                                            maxLines = 1, overflow = TextOverflow.Ellipsis
                                         )
-                                        .clickable { categoryId = id }
-                                        .padding(horizontal = 14.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        label,
-                                        color = if (selected) Color.White else Blue,
-                                        fontWeight = FontWeight.Bold, fontSize = 13.sp,
-                                        maxLines = 1, softWrap = false
-                                    )
+                                    }
+                                }
+                                if (rowOptions.size == 1) {
+                                    Spacer(Modifier.weight(1f))
                                 }
                             }
+                            Spacer(Modifier.height(8.dp))
                         }
                     }
                     Spacer(Modifier.height(8.dp))

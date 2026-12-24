@@ -210,47 +210,48 @@ class ScreenshotTest {
         capture("04-pos-payment-split")
     }
 
-    // The Quick Add dialog (text fields in an AlertDialog) never reports
-    // idle to Espresso under Robolectric, so this test drives the main
-    // clock manually instead of waitForIdle/waitUntil after opening it.
-    @OptIn(ExperimentalRoborazziApi::class)
     @Test
     fun posQuickAddDialogs() {
+        val added = mutableListOf<CartItem>()
         composeRule.setContent {
-            Shell(null, "pos") { PosScreen() }
-        }
-        waitText("Anker 737 Power Bank")
-        composeRule.mainClock.autoAdvance = false
-        fun settle() = repeat(30) { composeRule.mainClock.advanceTimeByFrame() }
-        fun captureNow(name: String, dialog: Boolean = false) {
-            settle()
-            if (dialog) {
-                composeRule.onNode(isDialog())
-                    .captureRoboImage("build/outputs/roborazzi/$name.png")
-            } else {
-                composeRule.onRoot()
-                    .captureRoboImage("build/outputs/roborazzi/$name.png")
+            Shell(null, "pos") {
+                QuickAddDialog(
+                    categories = listOf(
+                        1 to "Audio & Sound", 2 to "Computer Components",
+                        3 to "Phones & Tablets", 4 to "Accessories"
+                    ),
+                    onAddToCart = { item, _ -> added.add(item) },
+                    onDismiss = {}
+                )
             }
         }
-        composeRule.onNodeWithText("Quick Add").performClick()
-        captureNow("12-pos-quick-add-dialog", dialog = true)
-        // Save a quick product -> lands in the cart
+        waitText("Quick Add Product")
+        waitText("SKU:")
+        capture("12-pos-quick-add-dialog", dialog = true)
+        // Save a quick product -> callback receives the created product line
         composeRule.onNodeWithTag("quick-name").performTextInput("USB-C Cable 1m Braided")
         composeRule.onNodeWithTag("quick-price").performTextInput("850")
         composeRule.onNodeWithTag("quick-cost").performTextInput("500")
         composeRule.onNodeWithText("Save product & add to cart").performClick()
-        settle()
+        composeRule.waitUntil(timeoutMillis = 10_000) { added.isNotEmpty() }
+        check(added[0].productId == 99 && !added[0].isCustom) {
+            "quick product not added: $added"
+        }
         // Quick Sale tab: custom line, no product created
-        composeRule.onNodeWithText("Quick Add").performClick()
-        settle()
         composeRule.onNodeWithText("Quick Sale").performClick()
-        settle()
+        waitText("Quick Sale Item")
         composeRule.onNodeWithTag("quick-desc")
             .performTextInput("Screen protector fitting service")
         composeRule.onNodeWithTag("quick-amount").performTextInput("1500")
-        captureNow("13-pos-quick-sale-dialog", dialog = true)
+        composeRule.waitForIdle()
+        capture("13-pos-quick-sale-dialog", dialog = true)
         composeRule.onNodeWithText("Add to cart").performClick()
-        captureNow("15-pos-custom-item-cart")
+        composeRule.waitUntil(timeoutMillis = 10_000) { added.size == 2 }
+        check(
+            added[1].isCustom &&
+                added[1].productName == "Screen protector fitting service" &&
+                added[1].unitPrice == 1500.0
+        ) { "quick sale item not added: $added" }
     }
 
     @Test
