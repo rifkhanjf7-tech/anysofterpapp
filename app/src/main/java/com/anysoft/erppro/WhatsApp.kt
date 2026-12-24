@@ -120,6 +120,7 @@ fun invoiceWhatsAppText(sale: JSONObject): String {
             val total = li.d("total_price").takeIf { it > 0 } ?: li.d("total")
             sb.append("• ${li.s("product_name") ?: li.s("name") ?: "-"} x${qty(q)} @ ${rs(li.d("unit_price"))} = ${rs(total)}\n")
             (li.s("serial") ?: li.s("imei_serial"))?.let { sb.append("  S/N: $it\n") }
+            batchTextOf(saleLineBatches(li), q)?.let { sb.append("  $it\n") }
         }
         customItems.forEach { li ->
             val q = li.d("quantity").takeIf { it > 0 } ?: li.d("qty").takeIf { it > 0 } ?: 1.0

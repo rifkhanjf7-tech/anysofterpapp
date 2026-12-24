@@ -39,6 +39,7 @@ import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.PauseCircle
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.ShoppingCart
@@ -105,6 +106,20 @@ val PAYMENT_METHODS = listOf(
 fun paymentMethodLabel(method: Int): String =
     PAYMENT_METHODS.firstOrNull { it.first == method }?.second ?: "Method $method"
 
+/** Pending batch picker: an add (changeIndex null) or a cart line's
+ *  change-batch (fixed qty, current selection preselected). */
+data class BatchRequest(
+    val baseItem: CartItem,
+    val batches: List<BatchOption>,
+    val reserved: Map<Int, Double>,
+    val maxQty: Double,
+    val initialQty: Double,
+    val fixedQty: Boolean,
+    val initialMode: String,
+    val initialAllocations: List<BatchAllocation>,
+    val changeIndex: Int?
+)
+
 fun todayIso(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
 
 @Composable
@@ -149,6 +164,9 @@ fun PosScreen() {
     var showHeld by remember { mutableStateOf(false) }
     var holding by remember { mutableStateOf(false) }
     var serialPickerIndex by remember { mutableStateOf<Int?>(null) }
+    // POS batch picker (v2.5): pending add / change-batch request.
+    var batchRequest by remember { mutableStateOf<BatchRequest?>(null) }
+    var batchLoadingIndex by remember { mutableStateOf<Int?>(null) }
     var orderDiscount by remember { mutableStateOf("") }
     var billDiscountType by remember { mutableStateOf("amount") }
     var note by remember { mutableStateOf("") }
@@ -281,6 +299,185 @@ fun PosScreen() {
         refreshHeldCount()
     }
 
+    /** Apply picker result lines: add (merge per variant+batch) or
+     *  replace a cart line when changing its batch (split lines merge
+     *  into existing same-batch lines). */
+    fun applyBatchLines(lines: List<CartItem>, changeIndex: Int?) {
+        var capMsg: String? = null
+        if (changeIndex != null && changeIndex in cart.indices) {
+            cart.removeAt(changeIndex)
+        }
+        lines.forEach { line ->
+            cart.addCartItem(line)?.let { capMsg = it }
+        }
+        cartExpanded = true
+        val name = lines.firstOrNull()?.productName ?: "product"
+        when {
+            capMsg != null -> showMsg(capMsg!!, true)
+            changeIndex != null -> showMsg("Batch updated for $name", false)
+            else -> showMsg(
+                "Added $name" + (lines.firstOrNull()?.batchLabel
+                    ?.let { " ($it)" } ?: ""),
+                false
+            )
+        }
+    }
+
+    /**
+     * Add a product variant, fetching its batches first (API 2.9):
+     * >1 batch in stock -> batch picker (Auto FIFO preselected);
+     * exactly 1 -> that batch; none -> plain add. If the batch list
+     * cannot be loaded (older server), add without a batch and say so.
+     */
+    suspend fun addWithBatches(base: CartItem) {
+        val variantId = base.variantId
+        if (variantId == null) {
+            val capMsg = cart.addCartItem(base)
+            if (capMsg != null) showMsg(capMsg, true)
+            else showMsg("Added ${base.productName}", false)
+            return
+        }
+        val batches = try {
+            loadPosBatches(variantId)
+        } catch (e: Exception) {
+            val capMsg = cart.addCartItem(base)
+            showMsg(
+                capMsg ?: "Added ${base.productName} — batch list unavailable, " +
+                    "no batch selected",
+                true
+            )
+            return
+        }
+        val stockBatches = batches.filter { it.remainingQty > 0 }
+        if (stockBatches.isEmpty()) {
+            val capMsg = cart.addCartItem(base)
+            if (capMsg != null) showMsg(capMsg, true)
+            else showMsg("Added ${base.productName}", false)
+            return
+        }
+        val reserved = reservedByBatchFor(cart, variantId, stockBatches)
+        val totalAvailable = stockBatches.sumOf { batchAvailable(it, reserved) }
+        val variantRemaining = base.stockCap?.let { cap ->
+            cap - cart.filter {
+                !it.isCustom && !it.isService && it.variantId == variantId
+            }.sumOf { it.qty }
+        } ?: Double.MAX_VALUE
+        val maxQty = minOf(totalAvailable, variantRemaining)
+        if (maxQty <= 0) {
+            showMsg(
+                if (totalAvailable <= 0) {
+                    "All batches of ${base.productName} are already in the cart"
+                } else {
+                    "Only ${qty(base.stockCap ?: 0.0)} in stock"
+                },
+                true
+            )
+            return
+        }
+        if (stockBatches.size == 1) {
+            val batch = stockBatches[0]
+            val line = withBatchSelection(
+                base, "specific",
+                listOf(
+                    BatchAllocation(
+                        batch.id, batch.batchNo, 1.0,
+                        batch.expiryDate, batch.sellingPrice
+                    )
+                ),
+                stockBatches
+            )
+            val capMsg = cart.addCartItem(line)
+            if (capMsg != null) showMsg(capMsg, true)
+            else showMsg("Added ${base.productName} (Batch ${batch.batchNo})", false)
+            return
+        }
+        batchRequest = BatchRequest(
+            baseItem = base, batches = stockBatches, reserved = reserved,
+            maxQty = maxQty, initialQty = 1.0, fixedQty = false,
+            initialMode = "fifo", initialAllocations = emptyList(),
+            changeIndex = null
+        )
+    }
+
+    /** Change-batch button on a cart line: refetch batches, then picker
+     *  with the line qty fixed and its current selection preselected. */
+    fun openBatchPicker(index: Int) {
+        val item = cart.getOrNull(index) ?: return
+        val variantId = item.variantId
+        if (variantId == null) {
+            showMsg("This item has no variant, so it has no batches.", true)
+            return
+        }
+        if (batchLoadingIndex != null) return
+        batchLoadingIndex = index
+        scope.launch {
+            try {
+                val stockBatches = loadPosBatches(variantId)
+                    .filter { it.remainingQty > 0 }
+                when {
+                    stockBatches.isEmpty() ->
+                        showMsg("No batches in stock for ${item.productName}.", true)
+                    stockBatches.size == 1 -> {
+                        val batch = stockBatches[0]
+                        applyBatchLines(
+                            listOf(
+                                withBatchSelection(
+                                    item, "specific",
+                                    listOf(
+                                        BatchAllocation(
+                                            batch.id, batch.batchNo, item.qty,
+                                            batch.expiryDate, batch.sellingPrice
+                                        )
+                                    ),
+                                    stockBatches
+                                )
+                            ),
+                            changeIndex = index
+                        )
+                    }
+                    else -> batchRequest = BatchRequest(
+                        baseItem = item, batches = stockBatches,
+                        reserved = reservedByBatchFor(
+                            cart, variantId, stockBatches, excludeIndex = index
+                        ),
+                        maxQty = item.qty, initialQty = item.qty, fixedQty = true,
+                        initialMode = item.batchMode ?: "fifo",
+                        initialAllocations = item.batchAllocations,
+                        changeIndex = index
+                    )
+                }
+            } catch (e: Exception) {
+                showMsg(e.message ?: "Could not load batches for this item.", true)
+            } finally {
+                batchLoadingIndex = null
+            }
+        }
+    }
+
+    /** Qty edits on batch lines reallocate (FIFO oldest-first) and
+     *  respect batch caps against the other cart lines. */
+    fun updateCartLine(index: Int, updated: CartItem) {
+        val old = cart.getOrNull(index) ?: return
+        if (updated.batchMode == null || updated.qty == old.qty) {
+            cart[index] = updated
+            return
+        }
+        val cap = effectiveCartCap(
+            cart.toMutableList().also { it[index] = updated }, index
+        )
+        val newQty = if (cap != null) {
+            updated.qty.coerceAtMost(maxOf(cap, 0.0))
+        } else updated.qty
+        if (newQty <= 0) {
+            cart.removeAt(index)
+            return
+        }
+        cart[index] = reallocateBatchItem(
+            updated, newQty,
+            reservedByBatchFor(cart, updated.variantId, updated.batchOptions, index)
+        )
+    }
+
     fun addProduct(product: JSONObject) {
         val pid = product.i("id")
         if (pid <= 0 || addingId != null) return
@@ -290,16 +487,8 @@ fun PosScreen() {
                 val detail = objOf(Api.get("products/$pid"), "product")
                 val variants = detail.arr("variants")
                 when {
-                    variants.isEmpty() -> {
-                        val capMsg = cart.addCartItem(cartItemFrom(detail, null))
-                        if (capMsg != null) showMsg(capMsg, true)
-                        else showMsg("Added ${detail.s("name") ?: "product"}", false)
-                    }
-                    variants.size == 1 -> {
-                        val capMsg = cart.addCartItem(cartItemFrom(detail, variants[0]))
-                        if (capMsg != null) showMsg(capMsg, true)
-                        else showMsg("Added ${detail.s("name") ?: "product"}", false)
-                    }
+                    variants.isEmpty() -> addWithBatches(cartItemFrom(detail, null))
+                    variants.size == 1 -> addWithBatches(cartItemFrom(detail, variants[0]))
                     else -> {
                         pickerProduct = detail
                         pickerVariants = variants
@@ -347,17 +536,7 @@ fun PosScreen() {
                             matchedText != null && cart.any { item ->
                                 item.serials.any { it.equals(matchedText, true) }
                             } -> showMsg("Serial $matchedText is already in the cart.", true)
-                            else -> {
-                                val capMsg = cart.addCartItem(cartItemFrom(product, variant))
-                                if (capMsg != null) showMsg(capMsg, true) else showMsg(
-                                    if (matchedText != null) {
-                                        "Added ${product.s("name") ?: code} (S/N $matchedText)"
-                                    } else {
-                                        "Added ${product.s("name") ?: code}"
-                                    },
-                                    false
-                                )
-                            }
+                            else -> addWithBatches(cartItemFrom(product, variant))
                         }
                     }
                 } catch (e: Exception) {
@@ -465,6 +644,7 @@ fun PosScreen() {
             if (item.serials.isNotEmpty()) {
                 o.put("serials", JSONArray(item.serials))
             }
+            putBatchPayload(o, item)
             itemsJson.put(o)
         }
         val customItemsJson = JSONArray()
@@ -582,7 +762,8 @@ fun PosScreen() {
                             unitPrice = it.unitPrice,
                             total = it.lineTotal,
                             variantName = it.variantName,
-                            sku = it.sku
+                            sku = it.sku,
+                            batchText = batchTextOf(it.batchAllocations, it.qty)
                         )
                     },
                     fallbackCustomerName = customerSnapshot,
@@ -660,6 +841,7 @@ fun PosScreen() {
                         .put("discount_value", item.discountValue)
                     if (item.serialIds.isNotEmpty()) o.put("serial_ids", JSONArray(item.serialIds))
                     if (item.serials.isNotEmpty()) o.put("serials", JSONArray(item.serials))
+                    putBatchPayload(o, item)
                     itemsJson.put(o)
                 }
                 val customItemsJson = JSONArray()
@@ -740,6 +922,28 @@ fun PosScreen() {
     fun resumeDraft(draft: JSONObject) {
         cart.clear()
         draft.arr("items").forEach { li ->
+            val allocations = saleLineBatches(li)
+            val batchRows = li.arr("batches").ifEmpty { li.arr("batch_allocations") }
+            val options = batchRows.mapNotNull { parseBatchOption(it) }
+                .map { option ->
+                    // Held-bill rows may omit remaining_qty; the held qty
+                    // is then the cap until Change batch refetches.
+                    if (option.remainingQty > 0) option
+                    else option.copy(
+                        remainingQty = allocations
+                            .firstOrNull { it.batchId == option.id }?.qty ?: 0.0
+                    )
+                }
+                .ifEmpty {
+                    allocations.map { alloc ->
+                        BatchOption(
+                            id = alloc.batchId, batchNo = alloc.batchNo,
+                            expiryDate = alloc.expiryDate,
+                            remainingQty = alloc.qty,
+                            sellingPrice = alloc.sellingPrice
+                        )
+                    }
+                }
             cart.add(
                 CartItem(
                     productId = li.i("product_id"),
@@ -752,7 +956,20 @@ fun PosScreen() {
                     discountType = li.s("discount_type") ?: "amount",
                     discountValue = li.d("discount_value"),
                     serialIds = li.intArr("serial_ids"),
-                    serials = li.strArr("serials")
+                    serials = li.strArr("serials"),
+                    stockCap = when {
+                        li.has("variant_stock") -> li.d("variant_stock")
+                        li.has("available_stock") -> li.d("available_stock")
+                        li.has("stock") -> li.d("stock")
+                        else -> null
+                    },
+                    batchMode = li.s("batch_mode") ?: when {
+                        allocations.size > 1 -> "split"
+                        allocations.size == 1 -> "specific"
+                        else -> null
+                    },
+                    batchAllocations = allocations,
+                    batchOptions = options
                 )
             )
         }
@@ -869,10 +1086,15 @@ fun PosScreen() {
             product = product,
             variants = pickerVariants,
             onPick = { variant ->
-                val capMsg = cart.addCartItem(cartItemFrom(product, variant))
-                if (capMsg != null) showMsg(capMsg, true)
-                else showMsg("Added ${product.s("name") ?: "product"}", false)
                 pickerProduct = null
+                addingId = product.i("id")
+                scope.launch {
+                    try {
+                        addWithBatches(cartItemFrom(product, variant))
+                    } finally {
+                        addingId = null
+                    }
+                }
             },
             onDismiss = { pickerProduct = null }
         )
@@ -947,6 +1169,26 @@ fun PosScreen() {
         } else {
             serialPickerIndex = null
         }
+    }
+
+    batchRequest?.let { request ->
+        BatchPickerDialog(
+            title = if (request.changeIndex != null) "Change batch" else "Select batch",
+            baseItem = request.baseItem,
+            batches = request.batches,
+            reserved = request.reserved,
+            maxQty = request.maxQty,
+            initialQty = request.initialQty,
+            fixedQty = request.fixedQty,
+            initialMode = request.initialMode,
+            initialAllocations = request.initialAllocations,
+            confirmLabel = if (request.changeIndex != null) "Save batch" else "Add to cart",
+            onConfirm = { lines ->
+                batchRequest = null
+                applyBatchLines(lines, request.changeIndex)
+            },
+            onDismiss = { batchRequest = null }
+        )
     }
 
     when (stage) {
@@ -1340,12 +1582,19 @@ fun PosScreen() {
                         items(cart.size) { idx ->
                             CartLine(
                                 item = cart[idx],
+                                effectiveCap = effectiveCartCap(cart, idx),
                                 compact = true,
-                                onUpdate = { cart[idx] = it },
+                                onUpdate = { updateCartLine(idx, it) },
                                 onRemove = { cart.removeAt(idx) },
                                 onPickSerials = if (cart[idx].variantId != null) {
                                     { serialPickerIndex = idx }
-                                } else null
+                                } else null,
+                                onPickBatch = if (cart[idx].variantId != null &&
+                                    !cart[idx].isCustom && !cart[idx].isService
+                                ) {
+                                    { openBatchPicker(idx) }
+                                } else null,
+                                batchLoading = batchLoadingIndex == idx
                             )
                         }
                     }
@@ -1742,14 +1991,21 @@ fun CartLine(
     onUpdate: (CartItem) -> Unit,
     onRemove: () -> Unit,
     onPickSerials: (() -> Unit)? = null,
+    onPickBatch: (() -> Unit)? = null,
+    batchLoading: Boolean = false,
+    /** Batch-aware cap for this line (see effectiveCartCap); defaults
+     *  to the variant stock cap. Kept separate so item.stockCap stays
+     *  the variant total shared across lines. */
+    effectiveCap: Double? = null,
     compact: Boolean = false
 ) {
     var showEdit by remember { mutableStateOf(false) }
     var capWarning by remember(item.key) { mutableStateOf<String?>(null) }
+    val lineCap = effectiveCap ?: item.stockCap
     fun cappedQty(q: Double): Double {
-        val cap = item.stockCap
+        val cap = lineCap
         return if (!item.isCustom && !item.isService && cap != null && q > cap) {
-            capWarning = "Only ${qty(cap)} in stock"
+            capWarning = item.capMessage(cap)
             cap
         } else {
             if (cap == null || q < cap) capWarning = null
@@ -1784,9 +2040,16 @@ fun CartLine(
                         Spacer(Modifier.height(10.dp))
                     }
                     AmountField("Quantity", qtyText, { qtyText = it })
-                    if (!item.isCustom && !item.isService && item.stockCap != null) {
+                    if (item.batchLabel != null) {
                         Text(
-                            "Only ${qty(item.stockCap)} in stock",
+                            item.batchLabel!!, color = Amber, fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Spacer(Modifier.height(6.dp))
+                    }
+                    if (!item.isCustom && !item.isService && lineCap != null) {
+                        Text(
+                            item.capMessage(lineCap),
                             color = Grey, fontSize = 12.sp
                         )
                     }
@@ -1817,13 +2080,13 @@ fun CartLine(
             confirmButton = {
                 Button(onClick = {
                     val newQty = parseAmount(qtyText)
-                    val cap = item.stockCap
+                    val cap = lineCap
                     if (newQty <= 0) {
                         editError = "Enter a quantity above 0."
                         return@Button
                     }
                     if (!item.isCustom && !item.isService && cap != null && newQty > cap) {
-                        editError = "Only ${qty(cap)} in stock"
+                        editError = item.capMessage(cap)
                         qtyText = fmtInput(cap)
                         return@Button
                     }
@@ -1867,6 +2130,19 @@ fun CartLine(
                     color = Blue, fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false
                 )
+            }
+            if (item.batchLabel != null) {
+                Spacer(Modifier.height(3.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Badge(item.batchLabel!!, AmberLight, Amber)
+                    item.batchAllocations.singleOrNull()?.expiryDate?.let { expiry ->
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            "Exp ${prettyDate(expiry)}", color = Grey,
+                            fontSize = 11.sp, maxLines = 1, softWrap = false
+                        )
+                    }
+                }
             }
             if (item.discountAmount > 0) {
                 Text(
@@ -1917,11 +2193,50 @@ fun CartLine(
                     Icon(Icons.Filled.Delete, contentDescription = "Remove", tint = Red, modifier = Modifier.size(18.dp))
                 }
             }
-            if (onPickSerials != null) {
-                TextButton(onClick = onPickSerials, modifier = Modifier.height(34.dp)) {
-                    Icon(Icons.Filled.QrCodeScanner, contentDescription = null, modifier = Modifier.size(15.dp))
-                    Spacer(Modifier.width(5.dp))
-                    Text("Serial / IMEI (${item.serials.size}/${qty(item.qty)})", fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1, softWrap = false)
+            if (onPickBatch != null || onPickSerials != null) {
+                Row {
+                    if (onPickBatch != null) {
+                        TextButton(
+                            onClick = onPickBatch, enabled = !batchLoading,
+                            modifier = Modifier.height(34.dp)
+                                .then(
+                                    if (onPickSerials != null) Modifier.weight(1f)
+                                    else Modifier
+                                )
+                        ) {
+                            if (batchLoading) {
+                                CircularProgressIndicator(
+                                    color = Blue, modifier = Modifier.size(14.dp),
+                                    strokeWidth = 2.dp
+                                )
+                            } else {
+                                Icon(
+                                    Icons.Filled.Inventory2, contentDescription = null,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                if (item.batchMode == null) "Batch" else "Change batch",
+                                fontWeight = FontWeight.Bold, fontSize = 12.sp,
+                                maxLines = 1, softWrap = false
+                            )
+                        }
+                    }
+                    if (onPickSerials != null) {
+                        TextButton(
+                            onClick = onPickSerials,
+                            modifier = Modifier.height(34.dp)
+                                .then(
+                                    if (onPickBatch != null) Modifier.weight(1f)
+                                    else Modifier
+                                )
+                        ) {
+                            Icon(Icons.Filled.QrCodeScanner, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text("Serial / IMEI (${item.serials.size}/${qty(item.qty)})", fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1, softWrap = false)
+                        }
+                    }
                 }
             }
         }
@@ -1941,6 +2256,10 @@ fun CartLine(
                             color = Blue, fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false
                         )
+                    }
+                    if (item.batchLabel != null) {
+                        Spacer(Modifier.height(3.dp))
+                        Badge(item.batchLabel!!, AmberLight, Amber)
                     }
                     Text(
                         "${rs(item.unitPrice)} each" + when {
@@ -1986,6 +2305,22 @@ fun CartLine(
                             }
                         }
                     }
+                }
+            }
+            if (onPickBatch != null) {
+                Spacer(Modifier.height(6.dp))
+                OutlinedButton(
+                    onClick = onPickBatch,
+                    enabled = !batchLoading,
+                    shape = RoundedCornerShape(11.dp),
+                    modifier = Modifier.fillMaxWidth().height(40.dp)
+                ) {
+                    Icon(Icons.Filled.Inventory2, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        if (item.batchMode == null) "Select batch" else "Change batch",
+                        fontWeight = FontWeight.Bold, fontSize = 13.sp
+                    )
                 }
             }
             if (onPickSerials != null) {

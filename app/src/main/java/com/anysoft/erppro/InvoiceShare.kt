@@ -109,7 +109,10 @@ fun invoiceDocFromSale(sale: JSONObject): InvoiceDoc {
         lines.add(
             InvoiceDocLine(
                 name = li.s("product_name") ?: li.s("name") ?: "-",
-                detail = listOfNotNull(variant, serial?.let { "S/N: $it" })
+                detail = listOfNotNull(
+                    variant, serial?.let { "S/N: $it" },
+                    batchTextOf(saleLineBatches(li), q)
+                )
                     .joinToString("  •  ").ifBlank { null },
                 qty = q, unitPrice = unit, total = total
             )

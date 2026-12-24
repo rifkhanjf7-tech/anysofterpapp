@@ -67,14 +67,47 @@ data class CartItem(
     val incomeAccountId: Int? = null,
     /** Available stock cap for this variant (serial count when
      *  serial-tracked). Null = no cap (quick sale / digital / unknown). */
-    val stockCap: Double? = null
+    val stockCap: Double? = null,
+    /** POS batch selection (v2.5): "fifo" / "specific" / "split", null =
+     *  no batch chosen (non-batch product or batch list unavailable). */
+    val batchMode: String? = null,
+    /** Explicit batch allocations; qty always equals their sum. */
+    val batchAllocations: List<BatchAllocation> = emptyList(),
+    /** Batch snapshot from pos/batches, for FIFO reallocation + caps. */
+    val batchOptions: List<BatchOption> = emptyList()
 ) {
     val key: String
         get() = when {
             isService -> "service/${serviceId ?: 0}/$customId"
             isCustom -> "custom/$customId"
+            // Separate cart line per variant+batch; the FIFO line is its
+            // own line, distinct from any chosen-batch line.
+            batchMode == "fifo" -> "$productId/${variantId ?: 0}/fifo"
+            batchMode == "specific" ->
+                "$productId/${variantId ?: 0}/batch/${batchAllocations.firstOrNull()?.batchId ?: 0}"
+            batchMode == "split" ->
+                "$productId/${variantId ?: 0}/split/" +
+                    batchAllocations.joinToString("-") { "${it.batchId}x${it.qty}" }
             else -> "$productId/${variantId ?: 0}"
         }
+    /** Cart badge text, e.g. "Auto FIFO · B-101" / "Batch B-102". */
+    val batchLabel: String?
+        get() = when {
+            batchMode == null || batchAllocations.isEmpty() -> null
+            batchMode == "fifo" ->
+                "Auto FIFO · " + batchAllocations.joinToString(", ") {
+                    "${it.batchNo} x${qty(it.qty)}"
+                }
+            else -> batchTextOf(batchAllocations, qty)
+        }
+    /** Cap message naming the batch when a batch line hits its cap. */
+    fun capMessage(cap: Double): String = when {
+        batchMode == "fifo" -> "Only ${qty(cap)} available across batches"
+        batchMode == "specific" && batchAllocations.isNotEmpty() ->
+            "Only ${qty(cap)} left in Batch ${batchAllocations[0].batchNo}"
+        batchMode == "split" -> "Only ${qty(cap)} available in the chosen batches"
+        else -> "Only ${qty(cap)} in stock"
+    }
     val grossTotal: Double get() = qty * unitPrice
     val discountAmount: Double get() = discountAmountFor(grossTotal, discountType, discountValue)
     /** Computed Rs. discount (kept for quotation payloads). */
@@ -134,23 +167,48 @@ fun MutableList<CartItem>.addCartItem(item: CartItem): String? {
         return null
     }
     val idx = indexOfFirst { !it.isCustom && !it.isService && it.key == item.key }
-    val cap = item.stockCap ?: if (idx >= 0) this[idx].stockCap else null
+    // Cap = batch remaining (FIFO: all batches minus specific lines;
+    // chosen batch: that batch) and the variant stock/serial cap shared
+    // across every line of this variant. See effectiveCartCap.
+    val probe = if (idx >= 0) {
+        val old = this[idx]
+        old.copy(
+            qty = old.qty + item.qty,
+            stockCap = item.stockCap ?: old.stockCap,
+            batchOptions = item.batchOptions.ifEmpty { old.batchOptions },
+            batchAllocations = item.batchAllocations.ifEmpty { old.batchAllocations },
+            batchMode = item.batchMode ?: old.batchMode
+        )
+    } else item
+    val capIndex = if (idx >= 0) idx else size
+    val cartForCap = if (idx >= 0) {
+        toMutableList().also { it[idx] = probe }
+    } else {
+        toMutableList().also { it.add(probe) }
+    }
+    val cap = effectiveCartCap(cartForCap, capIndex)
+    val reservedOther = reservedByBatchFor(
+        this, probe.variantId, probe.batchOptions, excludeIndex = idx
+    )
     if (idx >= 0) {
         val old = this[idx]
         val wanted = old.qty + item.qty
-        val newQty = if (cap != null) wanted.coerceAtMost(cap) else wanted
-        this[idx] = old.copy(
-            qty = newQty,
-            stockCap = cap,
-            serialIds = (old.serialIds + item.serialIds).distinct(),
-            serials = (old.serials + item.serials).distinct()
+        // Never shrink the existing line because another line took stock.
+        val newQty = if (cap != null) wanted.coerceAtMost(maxOf(cap, old.qty)) else wanted
+        val merged = reallocateBatchItem(
+            probe.copy(
+                serialIds = (old.serialIds + item.serialIds).distinct(),
+                serials = (old.serials + item.serials).distinct()
+            ),
+            newQty, reservedOther
         )
-        return if (cap != null && wanted > cap) "Only ${qty(cap)} in stock" else null
+        this[idx] = merged
+        return if (cap != null && wanted > cap) item.capMessage(cap) else null
     }
-    if (cap != null && cap <= 0) return "Only 0 in stock"
-    val capped = if (cap != null && item.qty > cap) item.copy(qty = cap) else item
-    add(capped)
-    return if (cap != null && item.qty > cap) "Only ${qty(cap)} in stock" else null
+    if (cap != null && cap <= 0) return item.capMessage(0.0)
+    val cappedQty = if (cap != null) item.qty.coerceAtMost(cap) else item.qty
+    add(reallocateBatchItem(item, cappedQty, reservedOther))
+    return if (cap != null && item.qty > cap) item.capMessage(cap) else null
 }
 
 fun cartItemFrom(product: JSONObject, variant: JSONObject?): CartItem {

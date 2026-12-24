@@ -456,6 +456,11 @@ fun OrderDetailScreen(isPurchase: Boolean, orderId: Int, onDeleted: () -> Unit =
                                                 }
                                             }
                                         }
+                                        val lineBatches = saleLineBatches(li)
+                                        if (lineBatches.isNotEmpty()) {
+                                            Spacer(Modifier.height(4.dp))
+                                            SaleBatchRows(lineBatches)
+                                        }
                                         li.s("warranty")?.let {
                                             Text("Warranty: $it", color = Grey, fontSize = 12.sp)
                                         }

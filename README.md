@@ -5,7 +5,7 @@ Not a WebView wrapper.
 
 - Package: `com.anysoft.erppro`
 - App name: **Anysoft ERP**
-- Version: 2.4 (versionCode 15), minSdk 24
+- Version: 2.5 (versionCode 16), minSdk 24
 
 ## Phase 1 (read-only)
 
@@ -140,3 +140,20 @@ artifact.
   only accepts amount > 0); they no longer count toward totals. Quick
   Sale qty must be a whole number above 0 and unit price cannot be
   negative, matching the API.
+
+## v2.5
+
+- **POS batch selection** — adding a variant with more than one batch in
+  stock opens a batch picker (like web POS): **Auto FIFO** preselected
+  (oldest first), **Choose batch** (batch no, mfg/expiry, available qty,
+  selling price, cost), or **Split qty** with allocation steppers per
+  batch. A separate cart line per variant+batch (FIFO line separate),
+  batch selling price, qty capped at batch remaining (FIFO cap = all
+  batches minus specific allocations). Cart lines show a batch badge and
+  a **Change batch** button (merges into an existing same-batch line);
+  serial/IMEI picking still works. Checkout/hold send
+  `batch_allocations[] {batch_id, qty}` (plus legacy `batch_id` for a
+  single batch), hold/resume preserves allocations, sale detail shows
+  batch rows, and invoice preview/print/WhatsApp show the batch no.
+  Needs API 2.9 (`GET pos/batches?variant_id=`); on older servers the
+  item is added without a batch and the app says so.

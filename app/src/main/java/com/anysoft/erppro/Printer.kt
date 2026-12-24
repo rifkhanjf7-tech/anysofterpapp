@@ -28,7 +28,9 @@ data class ReceiptItem(
     val variantName: String? = null,
     val sku: String? = null,
     val serial: String? = null,
-    val warranty: String? = null
+    val warranty: String? = null,
+    /** "Batch B-101" / "Batch B-101 x2, Batch B-102 x1" when present. */
+    val batchText: String? = null
 ) {
     /** Product name with variant appended (variant "Default" is hidden). */
     val displayName: String
@@ -169,7 +171,8 @@ fun receiptFromInvoiceJson(
             variantName = li.s("variant_name"),
             sku = li.s("sku"),
             serial = li.s("serial") ?: li.s("serial_number") ?: li.s("serial_no"),
-            warranty = li.s("warranty") ?: li.s("warranty_period")
+            warranty = li.s("warranty") ?: li.s("warranty_period"),
+            batchText = batchTextOf(saleLineBatches(li), qty)
         )
     }
     // Quick Sale lines come back as custom_items[] {description, qty,
@@ -537,6 +540,7 @@ object Printer {
                 amountLines(" ${qty(item.qty)} x ${money(item.unitPrice)}", money(item.total))
             )
             item.serial?.takeIf { it.isNotBlank() }?.let { leftWrapped("S/N: ${clean(it)}") }
+            item.batchText?.takeIf { it.isNotBlank() }?.let { leftWrapped(clean(it)) }
             item.warranty?.takeIf { it.isNotBlank() }?.let { leftWrapped("Warranty: ${clean(it)}") }
         }
 

@@ -199,6 +199,9 @@ class ScreenshotTest {
         // Add a product -> cart expanded with the item row visible
         composeRule.onAllNodesWithText("Anker 737 Power Bank", substring = true)[0]
             .performClick()
+        // Multi-batch variant: batch picker first (Auto FIFO preselected)
+        waitText("Select batch")
+        composeRule.onNodeWithText("Add to cart").performClick()
         waitText("Serial / IMEI")
         capture("02-pos-cart-expanded")
         // Options -> add a Delivery extra charge; totals include it
@@ -615,6 +618,109 @@ class ScreenshotTest {
         waitText("Payment (split)")
     }
 
+
+    @Test
+    fun posBatchPickerCartBadgeAndChangeBatch() {
+        composeRule.setContent {
+            Shell(null, "pos") { PosScreen() }
+        }
+        waitText("Anker 737 Power Bank")
+        composeRule.onAllNodesWithText("Anker 737 Power Bank", substring = true)[0]
+            .performClick()
+        waitText("Select batch")
+        waitText("Auto FIFO")
+        waitText("B-2026-001")
+        capture("30-pos-batch-picker", dialog = true)
+        // Auto FIFO preselected -> cart line with batch badge
+        composeRule.onNodeWithText("Add to cart").performClick()
+        waitText("Auto FIFO")
+        waitText("Change batch")
+        capture("31-pos-cart-batch-badge")
+        // Change batch -> choose the newer batch explicitly
+        composeRule.onNodeWithText("Change batch").performClick()
+        waitText("Save batch")
+        composeRule.onNodeWithText("Choose batch").performClick()
+        waitText("B-2026-002")
+        capture("32-pos-change-batch", dialog = true)
+        composeRule.onNodeWithText("Batch B-2026-002").performClick()
+        composeRule.onNodeWithText("Save batch").performClick()
+        waitText("Batch B-2026-002")
+        waitText("47,500")
+        capture("33-pos-cart-batch-changed")
+    }
+
+    @Test
+    fun posBatchSplitPicker() {
+        val batches = listOf(
+            BatchOption(
+                id = 101, batchNo = "B-2026-001", mfgDate = "2025-11-02",
+                expiryDate = "2027-11-30", remainingQty = 2.0,
+                costPrice = 37200.0, sellingPrice = 46500.0
+            ),
+            BatchOption(
+                id = 102, batchNo = "B-2026-002", mfgDate = "2026-01-15",
+                expiryDate = "2028-01-31", remainingQty = 25.0,
+                costPrice = 38100.0, sellingPrice = 47500.0
+            )
+        )
+        val confirmed = mutableListOf<CartItem>()
+        composeRule.setContent {
+            Shell(null, "pos") {
+                androidx.compose.foundation.layout.Column(
+                    Modifier.padding(16.dp)
+                ) {
+                    Text(
+                        "Select batch", fontWeight = FontWeight.Bold,
+                        fontSize = 20.sp, color = Ink
+                    )
+                    Spacer(Modifier.size(12.dp))
+                    AppCard {
+                        BatchPickerContent(
+                            baseItem = CartItem(
+                                productId = 1, variantId = 10,
+                                productName = "Anker 737 Power Bank (PowerCore 24K) 140W 24000mAh",
+                                variantName = "Standard", sku = "ANK-737-140W",
+                                qty = 1.0, unitPrice = 46500.0, stockCap = 27.0
+                            ),
+                            batches = batches, reserved = emptyMap(),
+                            maxQty = 27.0, initialQty = 3.0, fixedQty = false,
+                            initialMode = "split",
+                            onConfirm = { confirmed.addAll(it) },
+                            onDismiss = {}
+                        )
+                    }
+                }
+            }
+        }
+        waitText("Allocated 3 of 3")
+        capture("34-pos-batch-split")
+        composeRule.onNodeWithText("Add to cart").performClick()
+        composeRule.waitUntil(timeoutMillis = 10_000) { confirmed.isNotEmpty() }
+        // Split 3 = 2 from B-2026-001 + 1 from B-2026-002, separate
+        // lines with each batch price.
+        check(
+            confirmed.size == 2 &&
+                confirmed[0].batchAllocations[0].batchId == 101 &&
+                confirmed[0].qty == 2.0 && confirmed[0].unitPrice == 46500.0 &&
+                confirmed[1].batchAllocations[0].batchId == 102 &&
+                confirmed[1].qty == 1.0 && confirmed[1].unitPrice == 47500.0
+        ) { "split lines wrong: $confirmed" }
+    }
+
+    @Test
+    fun saleDetailBatchRows() {
+        composeRule.setContent {
+            Shell("Sale Details", "sales", back = true) {
+                OrderDetailScreen(isPurchase = false, orderId = 1584, onDeleted = {})
+            }
+        }
+        waitText("Invoice preview")
+        composeRule.onNodeWithText("Items (", substring = true).performScrollTo()
+        composeRule.waitForIdle()
+        waitText("B-2025-118")
+        capture("35-sale-detail-batch")
+    }
+
     // ------------------------------------------------------------ fake data
 
     private fun product(id: Int, name: String, price: Double, stock: Int, sku: String) = JSONObject()
@@ -700,6 +806,14 @@ class ScreenshotTest {
                     .put("variant_name", "Standard").put("sku", "RZR-DAV3-PRO")
                     .put("quantity", 1).put("unit_price", 51000.0).put("total_price", 51000.0)
                     .put("warranty_days", 365).put("line_type", "product")
+                    .put(
+                        "batches", JSONArray().put(
+                            JSONObject()
+                                .put("batch_id", 118).put("batch_no", "B-2025-118")
+                                .put("qty", 1).put("expiry_date", "2027-06-30")
+                                .put("selling_price", 51000.0)
+                        )
+                    )
             ).put(
                 // items[] repeats the service line (line_type flagged);
                 // renderers must not duplicate it.
@@ -837,6 +951,33 @@ class ScreenshotTest {
                 .put("tax_enabled", false).put("tax_name", "VAT").put("tax_percent", 0)
             route == "pos/salesmen" -> JSONArray()
                 .put(JSONObject().put("id", 1).put("username", "admin"))
+            route == "pos/batches" -> {
+                val variantId = path.substringAfter("variant_id=", "")
+                    .substringBefore("&").toIntOrNull() ?: 0
+                if (variantId == 10) JSONObject().put(
+                    "batches", JSONArray()
+                        .put(
+                            JSONObject()
+                                .put("id", 101).put("batch_no", "B-2026-001")
+                                .put("mfg_date", "2025-11-02")
+                                .put("expiry_date", "2027-11-30")
+                                .put("purchase_date", "2026-12-01")
+                                .put("remaining_qty", 2)
+                                .put("cost_price", 37200.0)
+                                .put("selling_price", 46500.0)
+                        )
+                        .put(
+                            JSONObject()
+                                .put("id", 102).put("batch_no", "B-2026-002")
+                                .put("mfg_date", "2026-01-15")
+                                .put("expiry_date", "2028-01-31")
+                                .put("purchase_date", "2026-12-10")
+                                .put("remaining_qty", 25)
+                                .put("cost_price", 38100.0)
+                                .put("selling_price", 47500.0)
+                        )
+                ) else JSONObject().put("batches", JSONArray())
+            }
             route == "pos/drafts" -> JSONArray()
             route == "banks" -> JSONArray()
                 .put(JSONObject().put("id", 1).put("name", "HNB"))
