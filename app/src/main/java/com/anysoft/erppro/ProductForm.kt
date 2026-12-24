@@ -2,6 +2,14 @@
 
 package com.anysoft.erppro
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,10 +21,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
@@ -37,6 +49,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.FileProvider
+import java.io.ByteArrayOutputStream
+import java.io.File
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -54,6 +72,9 @@ data class VariantDraft(
     val cost: String = "",
     val stock: String = "",
     val warrantyDays: String = "",
+    val mfgDate: String = "",
+    val expiryDate: String = "",
+    val imageUrl: String? = null,
     /** Serial/IMEI units for this variant (one per unit of stock). */
     val serials: List<String> = emptyList(),
     /** Serials already SOLD/RETURNED on the server: shown locked. */
@@ -95,6 +116,68 @@ fun ProductFormScreen(productId: Int?, onSaved: () -> Unit) {
     var unitId by remember { mutableStateOf<Int?>(null) }
     var showOnWeb by remember { mutableStateOf(false) }
     var isDigital by remember { mutableStateOf(false) }
+    var webDiscountPrice by remember { mutableStateOf("") }
+    var weightKg by remember { mutableStateOf("") }
+    var heightCm by remember { mutableStateOf("") }
+    var widthCm by remember { mutableStateOf("") }
+    var lengthCm by remember { mutableStateOf("") }
+    // Product image: existing server image, newly picked local image, removal.
+    var existingImageUrl by remember { mutableStateOf<String?>(null) }
+    var existingImagePath by remember { mutableStateOf<String?>(null) }
+    var pickedImage by remember { mutableStateOf<Uri?>(null) }
+    var pickedBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var removeImage by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+
+    fun onImagePicked(uri: Uri?) {
+        if (uri == null) return
+        pickedImage = uri
+        removeImage = false
+        pickedBitmap = try {
+            context.contentResolver.openInputStream(uri)?.use {
+                BitmapFactory.decodeStream(it)
+            }
+        } catch (e: Exception) {
+            null
+        }
+        if (pickedBitmap == null) error = "Could not read that image. Pick another photo."
+    }
+
+    val galleryLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri -> onImagePicked(uri) }
+    var cameraUri by remember { mutableStateOf<Uri?>(null) }
+    val cameraLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.TakePicture()
+    ) { ok -> if (ok) onImagePicked(cameraUri) }
+
+    fun launchCamera() {
+        try {
+            val dir = File(context.cacheDir, "images").apply { mkdirs() }
+            val file = File(dir, "product_${System.currentTimeMillis()}.jpg")
+            val uri = FileProvider.getUriForFile(
+                context, context.packageName + ".fileprovider", file
+            )
+            cameraUri = uri
+            cameraLauncher.launch(uri)
+        } catch (e: Exception) {
+            error = "Camera is not available on this device. Use Gallery instead."
+        }
+    }
+
+    /** Picked image as JPEG bytes, scaled to max 1000px like the web upload. */
+    fun pickedImageJpeg(): ByteArray? {
+        val bmp = pickedBitmap ?: return null
+        val scale = if (bmp.width > 1000) 1000f / bmp.width else 1f
+        val scaled = if (scale < 1f) {
+            Bitmap.createScaledBitmap(
+                bmp, 1000, maxOf(1, (bmp.height * scale).toInt()), true
+            )
+        } else bmp
+        val out = ByteArrayOutputStream()
+        scaled.compress(Bitmap.CompressFormat.JPEG, 85, out)
+        return out.toByteArray()
+    }
     var categories by remember { mutableStateOf<List<Pair<Int, String>>>(emptyList()) }
     var brands by remember { mutableStateOf<List<Pair<Int, String>>>(emptyList()) }
     var units by remember { mutableStateOf<List<Pair<Int, String>>>(emptyList()) }
@@ -196,6 +279,14 @@ fun ProductFormScreen(productId: Int?, onSaved: () -> Unit) {
                     ?: units.firstOrNull { it.second == p.s("unit_name") }?.first
                 showOnWeb = p.b("show_on_web")
                 isDigital = p.b("is_digital")
+                webDiscountPrice = fmtInput(p.d("web_discount_price"))
+                weightKg = fmtInput(p.d("weight_kg"))
+                heightCm = fmtInput(p.d("height_cm"))
+                widthCm = fmtInput(p.d("width_cm"))
+                lengthCm = fmtInput(p.d("length_cm"))
+                existingImageUrl = p.s("image_url")
+                existingImagePath = p.s("image_path")
+                    ?: p.arr("image_items").firstOrNull()?.s("image_path")
                 val rows = p.arr("variants")
                 if (rows.isNotEmpty()) {
                     variants.clear()
@@ -211,6 +302,9 @@ fun ProductFormScreen(productId: Int?, onSaved: () -> Unit) {
                                 cost = fmtInput(v.d("cost_price")),
                                 stock = fmtInput(v.d("stock")),
                                 warrantyDays = fmtInput(v.d("warranty_days")),
+                                mfgDate = v.s("mfg_date") ?: "",
+                                expiryDate = v.s("expiry_date") ?: "",
+                                imageUrl = v.s("image_url"),
                                 serials = serialRows.mapNotNull {
                                     it.s("imei_serial") ?: it.s("serial")
                                 },
@@ -285,6 +379,8 @@ fun ProductFormScreen(productId: Int?, onSaved: () -> Unit) {
                         .put("stock", stockQty)
                         .put("quantity", stockQty)
                         .put("warranty_days", parseAmount(v.warrantyDays).toInt())
+                        .put("mfg_date", v.mfgDate.ifBlank { JSONObject.NULL })
+                        .put("expiry_date", v.expiryDate.ifBlank { JSONObject.NULL })
                         .put("serials", JSONArray(v.serials))
                     if (v.id != null) o.put("id", v.id)
                     variantsJson.put(o)
@@ -299,12 +395,48 @@ fun ProductFormScreen(productId: Int?, onSaved: () -> Unit) {
                     .put("show_on_web", showOnWeb)
                     .put("is_digital", isDigital)
                     .put("variants", variantsJson)
+                // Delivery & web fields (web add_product tab 3). Blank = null.
+                fun putDecimal(key: String, raw: String) {
+                    if (raw.isBlank()) body.put(key, JSONObject.NULL)
+                    else body.put(key, parseAmount(raw))
+                }
+                putDecimal("web_discount_price", webDiscountPrice)
+                putDecimal("weight_kg", weightKg)
+                putDecimal("height_cm", heightCm)
+                putDecimal("width_cm", widthCm)
+                putDecimal("length_cm", lengthCm)
                 if (categoryId != null) body.put("category_id", categoryId) else body.put("category_id", JSONObject.NULL)
                 if (brandId != null) body.put("brand_id", brandId) else body.put("brand_id", JSONObject.NULL)
                 if (unitId != null) body.put("unit_id", unitId) else body.put("unit_id", JSONObject.NULL)
 
-                if (productId == null) Api.postRoute("products", body)
+                val saved = if (productId == null) Api.postRoute("products", body)
                 else Api.putRoute("products/$productId", body)
+                val savedId = productId ?: idOf(saved, "product")
+                // Image upload/remove after the product exists (API 2.5).
+                val jpeg = if (pickedImage != null) pickedImageJpeg() else null
+                if (jpeg != null && savedId > 0) {
+                    try {
+                        Api.uploadImageRoute(
+                            "products/$savedId/image", jpeg,
+                            "product.jpg", "image/jpeg"
+                        )
+                    } catch (e: Exception) {
+                        error = "Product saved, but the image upload failed: " +
+                            (e.message ?: "unknown error") +
+                            " Open the product and save again to retry."
+                        return@launch
+                    }
+                } else if (removeImage && productId != null && existingImageUrl != null) {
+                    try {
+                        val route = "products/$productId/image" +
+                            (existingImagePath?.let { "&image_path=" + enc(it) } ?: "")
+                        Api.deleteRoute(route)
+                    } catch (e: Exception) {
+                        error = "Product saved, but removing the image failed: " +
+                            (e.message ?: "unknown error")
+                        return@launch
+                    }
+                }
                 onSaved()
             } catch (e: ApiException) {
                 error = if (e.code == 422) {
@@ -337,6 +469,80 @@ fun ProductFormScreen(productId: Int?, onSaved: () -> Unit) {
             AppCard {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     FormField("Product name *", name, { name = it })
+                    Text("Product image", fontWeight = FontWeight.SemiBold, color = Ink)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        val bmp = pickedBitmap
+                        when {
+                            bmp != null && !removeImage -> Image(
+                                bitmap = bmp.asImageBitmap(),
+                                contentDescription = "Picked product image",
+                                modifier = Modifier.size(84.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(BlueLight),
+                                contentScale = ContentScale.Crop
+                            )
+                            existingImageUrl != null && !removeImage ->
+                                NetworkImage(existingImageUrl, 84.dp, 14.dp)
+                            else -> Box(
+                                Modifier.size(84.dp).clip(RoundedCornerShape(14.dp))
+                                    .background(BlueLight),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    Icons.Filled.PhotoLibrary,
+                                    contentDescription = null, tint = Blue
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = {
+                                galleryLauncher.launch(
+                                    PickVisualMediaRequest(
+                                        ActivityResultContracts.PickVisualMedia.ImageOnly
+                                    )
+                                )
+                            }) {
+                                Icon(
+                                    Icons.Filled.PhotoLibrary, contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text("Gallery", fontWeight = FontWeight.Bold)
+                            }
+                            OutlinedButton(onClick = { launchCamera() }) {
+                                Icon(
+                                    Icons.Filled.PhotoCamera, contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text("Camera", fontWeight = FontWeight.Bold)
+                            }
+                            if (pickedImage != null || (existingImageUrl != null && !removeImage)) {
+                                OutlinedButton(onClick = {
+                                    pickedImage = null
+                                    pickedBitmap = null
+                                    if (existingImageUrl != null) removeImage = true
+                                }) {
+                                    Icon(
+                                        Icons.Filled.Delete, contentDescription = null,
+                                        modifier = Modifier.size(18.dp), tint = Red
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Remove", fontWeight = FontWeight.Bold, color = Red)
+                                }
+                            }
+                        }
+                    }
+                    Text(
+                        when {
+                            pickedImage != null -> "New image will upload when you save."
+                            removeImage -> "Image will be removed when you save."
+                            existingImageUrl != null -> "Current image. Pick a new one to replace it."
+                            else -> "Add a photo from gallery or camera."
+                        },
+                        color = Grey, fontSize = 12.sp
+                    )
                     FormField(
                         "SKU", sku, { sku = it },
                         placeholder = if (generatingSku) "Generating..." else "Auto-generated if left blank",
@@ -400,6 +606,36 @@ fun ProductFormScreen(productId: Int?, onSaved: () -> Unit) {
                 }
             }
         }
+        item {
+            AppCard {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        "Delivery & Dimensions",
+                        fontWeight = FontWeight.Bold, color = Ink, fontSize = 16.sp
+                    )
+                    AmountField(
+                        "Web discount price (Rs.)", webDiscountPrice,
+                        { webDiscountPrice = it }
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Box(Modifier.weight(1f)) {
+                            AmountField("Weight (kg)", weightKg, { weightKg = it })
+                        }
+                        Box(Modifier.weight(1f)) {
+                            AmountField("Height (cm)", heightCm, { heightCm = it })
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Box(Modifier.weight(1f)) {
+                            AmountField("Width (cm)", widthCm, { widthCm = it })
+                        }
+                        Box(Modifier.weight(1f)) {
+                            AmountField("Length (cm)", lengthCm, { lengthCm = it })
+                        }
+                    }
+                }
+            }
+        }
         item { SectionTitle("Variants (${variants.size})") }
         items(variants.size) { idx ->
             val v = variants[idx]
@@ -450,6 +686,22 @@ fun ProductFormScreen(productId: Int?, onSaved: () -> Unit) {
                         }
                         Box(Modifier.weight(1f)) {
                             AmountField("Warranty (days)", v.warrantyDays, { variants[idx] = v.copy(warrantyDays = it) })
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Box(Modifier.weight(1f)) {
+                            DateField(
+                                "Mfg date", v.mfgDate,
+                                { variants[idx] = variants[idx].copy(mfgDate = it) },
+                                allowClear = true
+                            )
+                        }
+                        Box(Modifier.weight(1f)) {
+                            DateField(
+                                "Expiry date", v.expiryDate,
+                                { variants[idx] = variants[idx].copy(expiryDate = it) },
+                                allowClear = true
+                            )
                         }
                     }
                     SerialEntryList(

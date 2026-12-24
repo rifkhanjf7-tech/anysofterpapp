@@ -7,6 +7,8 @@ import androidx.security.crypto.MasterKeys
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
+import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -206,6 +208,54 @@ object Api {
                     val msg = json.optString("error").ifBlank { json.optString("message") }.ifBlank {
                         if (resp.code == 401) "Session expired. Please log in again."
                         else "Request failed (HTTP ${resp.code})."
+                    }
+                    throw ApiException(msg, resp.code)
+                }
+            }
+        }
+
+    /**
+     * Multipart image upload (API 2.5): POST products/{id}/image with the
+     * file in the "image" field. Returns the envelope data (product detail).
+     */
+    suspend fun uploadImageRoute(route: String, bytes: ByteArray, filename: String, mime: String): Any =
+        withContext(Dispatchers.IO) {
+            val body = MultipartBody.Builder().setType(MultipartBody.FORM)
+                .addFormDataPart(
+                    "image", filename,
+                    bytes.toRequestBody(mime.toMediaType())
+                )
+                .build()
+            val builder = Request.Builder().url(base() + "?route=$route")
+                .header("Accept", "application/json")
+                .post(body)
+            Prefs.token?.let { builder.header("Authorization", "Bearer $it") }
+            val response = try {
+                // Image upload over mobile data can be slower than JSON calls.
+                client.newBuilder().writeTimeout(60, TimeUnit.SECONDS)
+                    .readTimeout(60, TimeUnit.SECONDS).build()
+                    .newCall(builder.build()).execute()
+            } catch (e: Exception) {
+                throw ApiException("Cannot reach server. Check the server address and your internet connection.")
+            }
+            response.use { resp ->
+                val text = resp.body?.string().orEmpty()
+                val json = try {
+                    JSONObject(text)
+                } catch (e: Exception) {
+                    throw ApiException(
+                        if (resp.code == 401) "Session expired. Please log in again."
+                        else "Unexpected server response (HTTP ${resp.code}).",
+                        resp.code
+                    )
+                }
+                val okField = if (json.has("ok")) json.optBoolean("ok", false) else null
+                if (resp.isSuccessful && okField != false) {
+                    val data = json.opt("data")
+                    if (data == null || data == JSONObject.NULL) json else data
+                } else {
+                    val msg = json.optString("error").ifBlank { json.optString("message") }.ifBlank {
+                        "Image upload failed (HTTP ${resp.code})."
                     }
                     throw ApiException(msg, resp.code)
                 }

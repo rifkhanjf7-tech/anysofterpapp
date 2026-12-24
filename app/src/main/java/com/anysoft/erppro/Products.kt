@@ -351,6 +351,20 @@ fun ProductDetailScreen(
                                     Spacer(Modifier.height(8.dp))
                                     BarcodePreview(barcodeValue)
                                 }
+                                if (p.d("web_discount_price") > 0) {
+                                    Spacer(Modifier.height(8.dp))
+                                    KeyValue("Web discount price", rs(p.d("web_discount_price")), Green, bold = true)
+                                }
+                                val dims = listOfNotNull(
+                                    if (p.d("weight_kg") > 0) "Weight ${qty(p.d("weight_kg"))} kg" else null,
+                                    if (p.d("height_cm") > 0) "H ${qty(p.d("height_cm"))} cm" else null,
+                                    if (p.d("width_cm") > 0) "W ${qty(p.d("width_cm"))} cm" else null,
+                                    if (p.d("length_cm") > 0) "L ${qty(p.d("length_cm"))} cm" else null
+                                )
+                                if (dims.isNotEmpty()) {
+                                    Spacer(Modifier.height(8.dp))
+                                    KeyValue("Dimensions", dims.joinToString("  •  "))
+                                }
                                 p.s("description")?.let { desc ->
                                     Spacer(Modifier.height(12.dp))
                                     Text(desc, color = Grey, fontSize = 14.sp)
@@ -394,6 +408,8 @@ fun ProductDetailScreen(
                                     KeyValue("Price", rs(v.d("price")), Blue, bold = true)
                                     if (v.d("cost_price") > 0) KeyValue("Cost price", rs(v.d("cost_price")))
                                     if (v.i("warranty_days") > 0) KeyValue("Warranty", "${v.i("warranty_days")} days")
+                                    v.s("mfg_date")?.let { KeyValue("Mfg date", prettyDate(it)) }
+                                    v.s("expiry_date")?.let { KeyValue("Expiry date", prettyDate(it)) }
                                     val variantSerials = v.arr("serials")
                                     if (variantSerials.isNotEmpty() || v.i("serial_count") > 0) {
                                         Spacer(Modifier.height(8.dp))
