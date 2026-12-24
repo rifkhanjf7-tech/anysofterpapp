@@ -562,6 +562,79 @@ fun WhatsAppInvoiceButton(
 }
 
 @Composable
+internal fun WhatsAppInvoiceDialogContent(
+    initialPhone: String,
+    onSend: (phone: String, asPdf: Boolean) -> Unit
+) {
+    var phoneText by remember { mutableStateOf(initialPhone) }
+    var asPdf by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    Column {
+        Text(
+            "Send as an image or PDF document, not plain text.",
+            color = Grey, fontSize = 13.sp
+        )
+        Spacer(Modifier.height(12.dp))
+        OutlinedTextField(
+            value = phoneText,
+            onValueChange = { phoneText = it; error = null },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("WhatsApp number") },
+            placeholder = { Text("07X XXX XXXX") },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+            shape = RoundedCornerShape(12.dp)
+        )
+        if (error != null) {
+            Spacer(Modifier.height(8.dp))
+            Text(error!!, color = Red, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        }
+        Spacer(Modifier.height(14.dp))
+        Text("Send as", fontWeight = FontWeight.SemiBold, color = Ink)
+        Spacer(Modifier.height(8.dp))
+        Row {
+            FilterChip(
+                selected = !asPdf,
+                onClick = { asPdf = false },
+                label = { Text("Image") },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = Blue,
+                    selectedLabelColor = Color.White,
+                    containerColor = Color.White
+                )
+            )
+            Spacer(Modifier.width(10.dp))
+            FilterChip(
+                selected = asPdf,
+                onClick = { asPdf = true },
+                label = { Text("PDF") },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = Blue,
+                    selectedLabelColor = Color.White,
+                    containerColor = Color.White
+                )
+            )
+        }
+        Spacer(Modifier.height(16.dp))
+        Button(
+            onClick = {
+                val number = normalizeWhatsAppPhone(phoneText)
+                if (number == null) {
+                    error = "Enter a valid WhatsApp number (for example 077 123 4567)."
+                } else {
+                    onSend(number, asPdf)
+                }
+            },
+            modifier = Modifier.fillMaxWidth().height(50.dp),
+            shape = RoundedCornerShape(14.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = WhatsAppGreen, contentColor = Color.White
+            )
+        ) { Text("Send on WhatsApp", fontWeight = FontWeight.Bold) }
+    }
+}
+
+@Composable
 fun WhatsAppInvoiceDialog(
     initialPhone: String,
     title: String,

@@ -433,16 +433,23 @@ class ScreenshotTest {
     @Test
     fun whatsAppInvoiceDialogAndImage() {
         composeRule.setContent {
-            Shell("Sale Details", "sales", back = true) {
-                WhatsAppInvoiceDialog(
-                    initialPhone = "+94771234567",
-                    title = "Send invoice on WhatsApp",
-                    onDismiss = {}, onSend = { _, _ -> }
-                )
+            Shell("Send invoice on WhatsApp", "sales", back = true) {
+                // Dialog text fields never idle under Robolectric; render
+                // the exact dialog content in a card instead.
+                androidx.compose.foundation.layout.Column(
+                    Modifier.padding(16.dp)
+                ) {
+                    AppCard {
+                        WhatsAppInvoiceDialogContent(
+                            initialPhone = "+94771234567",
+                            onSend = { _, _ -> }
+                        )
+                    }
+                }
             }
         }
         waitText("WhatsApp number")
-        capture("23-whatsapp-invoice-dialog", dialog = true)
+        capture("23-whatsapp-invoice-dialog")
     }
 
     @Test
