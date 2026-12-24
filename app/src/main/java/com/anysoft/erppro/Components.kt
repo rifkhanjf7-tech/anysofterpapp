@@ -246,11 +246,11 @@ fun StatCard(
         colors = CardDefaults.cardColors(containerColor = Color.White),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
     ) {
-        Column(Modifier.padding(14.dp)) {
+        Column(Modifier.padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (icon != null) {
                     Box(
-                        Modifier.size(30.dp).clip(RoundedCornerShape(9.dp)).background(BlueLight),
+                        Modifier.size(26.dp).clip(RoundedCornerShape(9.dp)).background(BlueLight),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(icon, contentDescription = null, tint = Blue, modifier = Modifier.size(17.dp))

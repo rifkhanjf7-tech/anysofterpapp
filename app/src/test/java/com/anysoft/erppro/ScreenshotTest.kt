@@ -30,6 +30,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.onNode
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.text.font.FontWeight
@@ -142,9 +144,13 @@ class ScreenshotTest {
     }
 
     @OptIn(ExperimentalRoborazziApi::class)
-    private fun capture(name: String) {
+    private fun capture(name: String, dialog: Boolean = false) {
         composeRule.waitForIdle()
-        composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/$name.png")
+        if (dialog) {
+            composeRule.onNode(isDialog()).captureRoboImage("build/outputs/roborazzi/$name.png")
+        } else {
+            composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/$name.png")
+        }
     }
 
     private fun waitText(text: String) {
@@ -226,7 +232,7 @@ class ScreenshotTest {
         capture("07-sale-details")
         composeRule.onAllNodesWithText("Preview")[0].performClick()
         composeRule.waitForIdle()
-        capture("08-invoice-preview")
+        capture("08-invoice-preview", dialog = true)
     }
 
     @Test

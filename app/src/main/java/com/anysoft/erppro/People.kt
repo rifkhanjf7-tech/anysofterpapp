@@ -290,11 +290,11 @@ private fun MiniStat(label: String, value: String, modifier: Modifier) {
     Column(
         modifier
             .background(Bg, RoundedCornerShape(10.dp))
-            .padding(8.dp)
+            .padding(6.dp)
     ) {
         Text(label, color = Grey, fontSize = 11.sp)
         Text(
-            value, color = Ink, fontWeight = FontWeight.SemiBold, fontSize = 12.sp,
+            value, color = Ink, fontWeight = FontWeight.SemiBold, fontSize = 11.sp,
             maxLines = 1, overflow = TextOverflow.Ellipsis
         )
     }
