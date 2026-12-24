@@ -316,8 +316,13 @@ private fun HeaderStat(label: String, value: String, modifier: Modifier) {
         Text(label, color = Color(0xFFCFE2FC), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
         Spacer(Modifier.height(3.dp))
         Text(
-            value, color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp,
-            maxLines = 1, overflow = TextOverflow.Ellipsis
+            value, color = Color.White, fontWeight = FontWeight.ExtraBold,
+            fontSize = when {
+                value.length >= 15 -> 12.sp
+                value.length >= 13 -> 13.sp
+                else -> 16.sp
+            },
+            maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis
         )
     }
 }
