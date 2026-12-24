@@ -373,10 +373,16 @@ fun SaleBatchRows(allocations: List<BatchAllocation>) {
                 Badge("Batch ${alloc.batchNo}", AmberLight, Amber)
                 Spacer(Modifier.width(6.dp))
                 Text(
-                    "x${qty(alloc.qty)}" +
-                        (alloc.expiryDate?.let { "  •  Exp ${prettyDate(it)}" } ?: ""),
+                    "x${qty(alloc.qty)}",
                     color = Grey, fontSize = 12.sp,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                    maxLines = 1, softWrap = false
+                )
+            }
+            alloc.expiryDate?.let { expiry ->
+                Text(
+                    "Exp ${prettyDate(expiry)}",
+                    color = Grey, fontSize = 12.sp,
+                    maxLines = 1, softWrap = false
                 )
             }
         }
@@ -464,7 +470,7 @@ fun BatchPickerContent(
     }
 
     Column(
-        Modifier.fillMaxWidth().heightIn(max = 560.dp)
+        Modifier.fillMaxWidth().heightIn(max = 620.dp)
             .verticalScroll(rememberScrollState())
     ) {
         Text(
@@ -552,7 +558,7 @@ fun BatchPickerContent(
                             Text(
                                 "Batch ${alloc.batchNo} x${qty(alloc.qty)}" +
                                     (batch?.expiryDate?.let { "  •  Exp ${prettyDate(it)}" } ?: "") +
-                                    "  •  ${rs(batchPrice(batch, baseItem.unitPrice))}",
+                                    "\nSell ${rs(batchPrice(batch, baseItem.unitPrice))}",
                                 color = Ink, fontSize = 13.sp, lineHeight = 17.sp
                             )
                         }

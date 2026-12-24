@@ -1278,7 +1278,7 @@ fun PosScreen() {
                     Box(Modifier.weight(1f)) {
                         SearchField(
                             search, { search = it },
-                            if (posTab == "services") "Search job, customer, phone, device"
+                            if (posTab == "services") "Search repair job"
                             else "Search, SKU, barcode"
                         )
                     }
@@ -1313,7 +1313,14 @@ fun PosScreen() {
                                     if (selected) Blue else Color.White,
                                     RoundedCornerShape(13.dp)
                                 )
-                                .clickable { posTab = tab }
+                                .clickable {
+                                    posTab = tab
+                                    // Repair cards are tall: collapse an
+                                    // empty cart so job balances show.
+                                    if (tab == "services" && cart.isEmpty()) {
+                                        cartExpanded = false
+                                    }
+                                }
                                 .padding(horizontal = 8.dp),
                             contentAlignment = Alignment.Center
                         ) {
@@ -2205,8 +2212,7 @@ fun CartLine(
                     )
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        listOfNotNull(item.repairCustomerName, item.repairProblem)
-                            .joinToString("  •  "),
+                        item.repairCustomerName ?: item.repairProblem ?: "",
                         color = Grey, fontSize = 11.sp, maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)

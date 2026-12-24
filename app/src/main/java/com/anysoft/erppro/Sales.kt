@@ -556,11 +556,7 @@ fun OrderDetailScreen(isPurchase: Boolean, orderId: Int, onDeleted: () -> Unit =
                                         }
                                         if (repairTotal(li) > 0) {
                                             Text(
-                                                "Job total ${rs(repairTotal(li))}" +
-                                                    if (li.d("advance_paid") > 0) {
-                                                        "  •  Advance " +
-                                                            rs(li.d("advance_paid"))
-                                                    } else "",
+                                                "Job total ${rs(repairTotal(li))}",
                                                 color = Grey, fontSize = 12.sp
                                             )
                                         }
