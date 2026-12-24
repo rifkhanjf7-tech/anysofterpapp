@@ -730,7 +730,8 @@ fun PosScreen() {
                         Icon(Icons.Filled.Person, contentDescription = null, tint = Color.White, modifier = Modifier.size(19.dp))
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            customerName, color = Color.White, fontWeight = FontWeight.SemiBold,
+                            if (customerName == "Walk-in Customer") "Walk-in" else customerName,
+                            color = Color.White, fontWeight = FontWeight.SemiBold,
                             fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
                         )
@@ -851,40 +852,38 @@ fun PosScreen() {
                             items(products.size) { idx ->
                                 val p = products[idx]
                                 val inCart = cart.filter { it.productId == p.i("id") }.sumOf { it.qty }
-                                AppCard(onClick = { addProduct(p) }) {
+                                AppCard(
+                                    modifier = Modifier.height(108.dp),
+                                    onClick = { addProduct(p) }
+                                ) {
                                     Column {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
-                                            NetworkImage(p.s("image_url"), 52.dp)
+                                            NetworkImage(p.s("image_url"), 46.dp)
                                             Spacer(Modifier.width(8.dp))
                                             Column(Modifier.weight(1f)) {
+                                                Text(
+                                                    p.s("name") ?: "-",
+                                                    fontWeight = FontWeight.SemiBold, color = Ink,
+                                                    maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                                    fontSize = 13.sp, lineHeight = 16.sp,
+                                                    modifier = Modifier.heightIn(min = 32.dp)
+                                                )
                                                 if (addingId == p.i("id")) {
                                                     CircularProgressIndicator(
-                                                        color = Blue, modifier = Modifier.size(18.dp), strokeWidth = 2.dp
+                                                        color = Blue, modifier = Modifier.size(14.dp), strokeWidth = 2.dp
                                                     )
                                                 } else {
                                                     Text(
-                                                        "● In stock: ${qty(p.d("stock"))}",
+                                                        "\u25cf In stock: ${qty(p.d("stock"))}" +
+                                                            if (inCart > 0) " \u00b7 In cart: ${qty(inCart)}" else "",
                                                         color = if (p.d("stock") > 0) Green else Red,
                                                         fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
-                                                        maxLines = 1, softWrap = false
-                                                    )
-                                                }
-                                                if (inCart > 0) {
-                                                    Text(
-                                                        "In cart: ${qty(inCart)}", color = Blue,
-                                                        fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                                                        maxLines = 1, softWrap = false
+                                                        maxLines = 1, overflow = TextOverflow.Ellipsis
                                                     )
                                                 }
                                             }
                                         }
-                                        Spacer(Modifier.height(7.dp))
-                                        Text(
-                                            p.s("name") ?: "-",
-                                            fontWeight = FontWeight.SemiBold, color = Ink,
-                                            maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 14.sp
-                                        )
-                                        Spacer(Modifier.height(5.dp))
+                                        Spacer(Modifier.height(6.dp))
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             Text(
                                                 rs(p.d("price")), fontWeight = FontWeight.ExtraBold,
@@ -892,10 +891,10 @@ fun PosScreen() {
                                                 modifier = Modifier.weight(1f)
                                             )
                                             Box(
-                                                Modifier.size(27.dp).background(Blue, RoundedCornerShape(8.dp)),
+                                                Modifier.size(26.dp).background(Blue, RoundedCornerShape(8.dp)),
                                                 contentAlignment = Alignment.Center
                                             ) {
-                                                Icon(Icons.Filled.Add, contentDescription = "Add", tint = Color.White, modifier = Modifier.size(17.dp))
+                                                Icon(Icons.Filled.Add, contentDescription = "Add", tint = Color.White, modifier = Modifier.size(16.dp))
                                             }
                                         }
                                     }
@@ -1356,26 +1355,47 @@ fun CartLine(
 
     if (compact) {
         Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+            // Row 1: product name full width, up to 2 lines
+            Text(
+                item.displayName, fontWeight = FontWeight.SemiBold, color = Ink,
+                fontSize = 14.sp, lineHeight = 18.sp, maxLines = 2,
+                overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth()
+            )
+            if (item.discountAmount > 0) {
+                Text(
+                    if (item.discountType == "percent")
+                        "${qty(item.discountValue)}% off (-${rs(item.discountAmount)})"
+                    else "discount ${rs(item.discountAmount)}",
+                    color = Red, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (item.serials.isNotEmpty()) {
+                Text(
+                    "S/N: " + item.serials.joinToString(", "),
+                    color = Green, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                )
+            }
+            Spacer(Modifier.height(4.dp))
+            // Row 2: qty stepper + unit price / line total + edit/delete
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(item.displayName, fontWeight = FontWeight.SemiBold, color = Ink, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(
-                        "${rs(item.unitPrice)} / pc" + when {
-                            item.discountAmount <= 0 -> ""
-                            item.discountType == "percent" -> "  \u2022  ${qty(item.discountValue)}% off (-${rs(item.discountAmount)})"
-                            else -> "  \u2022  discount ${rs(item.discountAmount)}"
-                        },
-                        color = Grey, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
-                    )
-                    if (item.serials.isNotEmpty()) {
-                        Text("S/N: " + item.serials.joinToString(", "), color = Green, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
                 QtyStepper(item.qty, { q ->
                     if (q <= 0) onRemove() else onUpdate(item.copy(qty = q, serials = item.serials.take(q.toInt().coerceAtLeast(0)), serialIds = item.serialIds.take(q.toInt().coerceAtLeast(0))))
                 })
-                Spacer(Modifier.width(6.dp))
-                Text(rs(item.lineTotal), fontWeight = FontWeight.Bold, color = Ink, fontSize = 14.sp, maxLines = 1, softWrap = false)
+                Column(
+                    Modifier.weight(1f).padding(end = 2.dp),
+                    horizontalAlignment = Alignment.End
+                ) {
+                    Text(
+                        rs(item.lineTotal), fontWeight = FontWeight.Bold, color = Ink,
+                        fontSize = 15.sp, maxLines = 1, softWrap = false
+                    )
+                    Text(
+                        "${rs(item.unitPrice)} / pc", color = Grey, fontSize = 11.sp,
+                        maxLines = 1, softWrap = false
+                    )
+                }
                 IconButton(onClick = { showEdit = true }, modifier = Modifier.size(34.dp)) {
                     Icon(Icons.Filled.Edit, contentDescription = "Edit price/discount", tint = Blue, modifier = Modifier.size(18.dp))
                 }
