@@ -63,6 +63,23 @@ fun QuickAddDialog(
     onAddToCart: (CartItem, String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Quick Add", fontWeight = FontWeight.Bold) },
+        text = { QuickAddContent(categories, onAddToCart, onDismiss) },
+        confirmButton = {},
+        dismissButton = {}
+    )
+}
+
+/** Dialog body, split out so screenshot tests can render it without the
+ *  AlertDialog window (text fields in a dialog never idle in Robolectric). */
+@Composable
+fun QuickAddContent(
+    categories: List<Pair<Int, String>>,
+    onAddToCart: (CartItem, String) -> Unit,
+    onDismiss: () -> Unit
+) {
     var tab by remember { mutableStateOf(0) } // 0 product, 1 quick sale
     var error by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
@@ -188,11 +205,7 @@ fun QuickAddDialog(
         onAddToCart(item, "Added ${item.productName}")
     }
 
-    AlertDialog(
-        onDismissRequest = { if (!saving) onDismiss() },
-        title = { Text("Quick Add", fontWeight = FontWeight.Bold) },
-        text = {
-            Column(
+    Column(
                 Modifier.fillMaxWidth().heightIn(max = 540.dp)
                     .verticalScroll(rememberScrollState())
             ) {
@@ -363,13 +376,15 @@ fun QuickAddDialog(
                     onClick = { if (tab == 0) saveProduct() else addQuickSale() },
                     loading = saving
                 )
-            }
-        },
-        confirmButton = {},
-        dismissButton = {
-            TextButton(onClick = onDismiss, enabled = !saving) { Text("Cancel") }
-        }
-    )
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    TextButton(onClick = onDismiss, enabled = !saving) {
+                        Text("Cancel")
+                    }
+                }
+    }
 }
 
 /**
