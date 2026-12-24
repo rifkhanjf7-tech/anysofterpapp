@@ -510,6 +510,10 @@ fun PosScreen() {
                         if (!resp.has(key) && raw.has(key)) resp.put(key, raw.opt(key))
                     }
                 }
+                // If the server response omits them, keep what we sent so
+                // the success receipt / WhatsApp still show both.
+                if (!resp.has("custom_items")) resp.put("custom_items", customItemsJson)
+                if (!resp.has("extra_charges")) resp.put("extra_charges", extraChargesJson)
                 success = resp
                 val now = SimpleDateFormat("dd MMM yyyy, h:mm a", Locale.US).format(Date())
                 lastReceipt = receiptFromInvoiceJson(
@@ -1080,7 +1084,10 @@ fun PosScreen() {
                     }
                 }
                 if (cartExpanded) {
-                if (cart.isEmpty()) {
+                if (showOptions) {
+                    // Options panel replaces the cart lines so the editor,
+                    // totals and Payment button all stay on screen.
+                } else if (cart.isEmpty()) {
                     Text(
                         "Cart is empty — tap a product, scan a barcode, or use Quick Add.",
                         color = Grey, fontSize = 13.sp,
@@ -1109,7 +1116,7 @@ fun PosScreen() {
                 }
                 if (showOptions) {
                     Column(
-                        Modifier.fillMaxWidth().heightIn(max = 250.dp).verticalScroll(rememberScrollState()),
+                        Modifier.fillMaxWidth().heightIn(max = 240.dp).verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Spacer(Modifier.height(4.dp))

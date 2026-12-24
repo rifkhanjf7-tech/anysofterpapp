@@ -76,7 +76,7 @@ fun ReceiptPreviewDialog(
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 520.dp)
+                    .heightIn(max = 580.dp)
                     .verticalScroll(rememberScrollState())
             ) {
                 ReceiptPreviewCard(receipt)

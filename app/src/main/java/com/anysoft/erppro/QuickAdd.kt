@@ -258,19 +258,46 @@ fun QuickAddDialog(
                         }
                     }
                     Spacer(Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Box(Modifier.weight(1f)) {
-                            AmountField(
-                                "Stock qty", stock, { stock = it },
-                                modifier = Modifier.testTag("quick-stock")
-                            )
-                        }
-                        Box(Modifier.weight(1f)) {
-                            IdDropdown(
-                                "Category", categories, categoryId,
-                                onSelect = { categoryId = it },
-                                allowNone = true, noneLabel = "No category"
-                            )
+                    AmountField(
+                        "Stock qty", stock, { stock = it },
+                        modifier = Modifier.testTag("quick-stock")
+                    )
+                    if (categories.isNotEmpty()) {
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            "Category (optional)", color = Grey, fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .androidx.compose.foundation.horizontalScroll(
+                                    rememberScrollState()
+                                ),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            (listOf<Pair<Int?, String>>(null to "No category") +
+                                categories.map { it.first as Int? to it.second }
+                                ).forEach { (id, label) ->
+                                val selected = categoryId == id
+                                Box(
+                                    Modifier.height(38.dp)
+                                        .background(
+                                            if (selected) Blue else BlueLight,
+                                            RoundedCornerShape(19.dp)
+                                        )
+                                        .clickable { categoryId = id }
+                                        .padding(horizontal = 14.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        label,
+                                        color = if (selected) Color.White else Blue,
+                                        fontWeight = FontWeight.Bold, fontSize = 13.sp,
+                                        maxLines = 1, softWrap = false
+                                    )
+                                }
+                            }
                         }
                     }
                     Spacer(Modifier.height(8.dp))
@@ -394,7 +421,7 @@ fun ExtraChargesEditor(
                 Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(15.dp))
                 Spacer(Modifier.width(3.dp))
                 Text(
-                    "Add charge", fontWeight = FontWeight.Bold, fontSize = 13.sp,
+                    "Custom", fontWeight = FontWeight.Bold, fontSize = 13.sp,
                     maxLines = 1, softWrap = false
                 )
             }
