@@ -621,7 +621,87 @@ fun PosScreen() {
             PosStage.CART -> PosStage.PRODUCTS
             PosStage.PAYMENT -> PosStage.PRODUCTS
             PosStage.SUCCESS -> PosStage.PRODUCTS
-            PosStage.PRODUCTS, PosStage.CART -> Column(Modifier.fillMaxSize()) {
+            PosStage.PRODUCTS -> PosStage.PRODUCTS
+        }
+    }
+
+    if (confirmDue) {
+        AlertDialog(
+            onDismissRequest = { confirmDue = false },
+            title = { Text("Leave balance due?", fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    "Remaining ${rs(remaining)} will stay due for $customerName" +
+                        if (creditTotal > 0) " (credit ${rs(creditTotal)} already added)." else
+                        " — no credit payment row was added. Continue?"
+                )
+            },
+            confirmButton = {
+                Button(onClick = {
+                    confirmDue = false
+                    checkout(confirmedDue = true)
+                }) { Text("Yes, keep due") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDue = false }) { Text("Go back") }
+            }
+        )
+    }
+    if (showCustomerPicker) {
+        CustomerPickerDialog(
+            onPick = { id, name, phone ->
+                customerId = id
+                customerName = name
+                customerPhone = phone
+                showCustomerPicker = false
+            },
+            onDismiss = { showCustomerPicker = false }
+        )
+    }
+    pickerProduct?.let { product ->
+        VariantPickerDialog(
+            product = product,
+            variants = pickerVariants,
+            onPick = { variant ->
+                cart.addCartItem(cartItemFrom(product, variant))
+                showMsg("Added ${product.s("name") ?: "product"}", false)
+                pickerProduct = null
+            },
+            onDismiss = { pickerProduct = null }
+        )
+    }
+
+    if (showHeld) {
+        HeldBillsDialog(
+            onResume = { draft -> resumeDraft(draft) },
+            onChanged = { scope.launch { refreshHeldCount() } },
+            onDismiss = { showHeld = false }
+        )
+    }
+    serialPickerIndex?.let { idx ->
+        val item = cart.getOrNull(idx)
+        if (item != null && item.variantId != null) {
+            SerialPickerDialog(
+                variantId = item.variantId,
+                productName = item.displayName,
+                maxPick = item.qty.toInt().coerceAtLeast(1),
+                initialIds = item.serialIds,
+                initialSerials = item.serials,
+                onPick = { ids, texts ->
+                    if (idx in cart.indices) {
+                        cart[idx] = cart[idx].copy(serialIds = ids, serials = texts)
+                    }
+                    serialPickerIndex = null
+                },
+                onDismiss = { serialPickerIndex = null }
+            )
+        } else {
+            serialPickerIndex = null
+        }
+    }
+
+    when (stage) {
+        PosStage.PRODUCTS, PosStage.CART -> Column(Modifier.fillMaxSize()) {
             // Header (design: POS / New Sale + customer chip + Hold)
             Column(
                 Modifier.fillMaxWidth().background(Blue)
@@ -964,356 +1044,6 @@ fun PosScreen() {
             }
         }
 
-        PosStage.PAYMENT -> PosStage.CART
-            PosStage.SUCCESS -> PosStage.PRODUCTS
-            PosStage.PRODUCTS -> PosStage.PRODUCTS
-        }
-    }
-
-    if (confirmDue) {
-        AlertDialog(
-            onDismissRequest = { confirmDue = false },
-            title = { Text("Leave balance due?", fontWeight = FontWeight.Bold) },
-            text = {
-                Text(
-                    "Remaining ${rs(remaining)} will stay due for $customerName" +
-                        if (creditTotal > 0) " (credit ${rs(creditTotal)} already added)." else
-                        " — no credit payment row was added. Continue?"
-                )
-            },
-            confirmButton = {
-                Button(onClick = {
-                    confirmDue = false
-                    checkout(confirmedDue = true)
-                }) { Text("Yes, keep due") }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmDue = false }) { Text("Go back") }
-            }
-        )
-    }
-    if (showCustomerPicker) {
-        CustomerPickerDialog(
-            onPick = { id, name, phone ->
-                customerId = id
-                customerName = name
-                customerPhone = phone
-                showCustomerPicker = false
-            },
-            onDismiss = { showCustomerPicker = false }
-        )
-    }
-    pickerProduct?.let { product ->
-        VariantPickerDialog(
-            product = product,
-            variants = pickerVariants,
-            onPick = { variant ->
-                cart.addCartItem(cartItemFrom(product, variant))
-                showMsg("Added ${product.s("name") ?: "product"}", false)
-                pickerProduct = null
-            },
-            onDismiss = { pickerProduct = null }
-        )
-    }
-
-    if (showHeld) {
-        HeldBillsDialog(
-            onResume = { draft -> resumeDraft(draft) },
-            onChanged = { scope.launch { refreshHeldCount() } },
-            onDismiss = { showHeld = false }
-        )
-    }
-    serialPickerIndex?.let { idx ->
-        val item = cart.getOrNull(idx)
-        if (item != null && item.variantId != null) {
-            SerialPickerDialog(
-                variantId = item.variantId,
-                productName = item.displayName,
-                maxPick = item.qty.toInt().coerceAtLeast(1),
-                initialIds = item.serialIds,
-                initialSerials = item.serials,
-                onPick = { ids, texts ->
-                    if (idx in cart.indices) {
-                        cart[idx] = cart[idx].copy(serialIds = ids, serials = texts)
-                    }
-                    serialPickerIndex = null
-                },
-                onDismiss = { serialPickerIndex = null }
-            )
-        } else {
-            serialPickerIndex = null
-        }
-    }
-
-    when (stage) {
-        PosStage.PRODUCTS -> Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-            Spacer(Modifier.height(12.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) {
-                    SearchField(search, { search = it }, "Search product / SKU...")
-                }
-                Spacer(Modifier.width(8.dp))
-                Button(
-                    onClick = { scanBarcode() },
-                    enabled = !scanning,
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Blue),
-                    modifier = Modifier.height(56.dp)
-                ) {
-                    if (scanning) {
-                        CircularProgressIndicator(color = Color.White, modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                    } else {
-                        Icon(Icons.Filled.QrCodeScanner, contentDescription = "Scan barcode")
-                    }
-                }
-            }
-            Spacer(Modifier.height(8.dp))
-            OutlinedButton(
-                onClick = { showHeld = true },
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth().height(44.dp)
-            ) {
-                Icon(Icons.Filled.History, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    if (heldCount > 0) "Held bills ($heldCount)" else "Held bills",
-                    fontWeight = FontWeight.Bold
-                )
-            }
-            if (message != null) {
-                Spacer(Modifier.height(8.dp))
-                MessageBanner(message, messageIsError)
-            }
-            Spacer(Modifier.height(8.dp))
-            Box(Modifier.weight(1f)) {
-                Refreshable(onRefresh = { loadProducts() }) {
-                    when {
-                        loading && products.isEmpty() -> LoadingBox()
-                        error != null && products.isEmpty() ->
-                            ErrorBox(error!!) { scope.launch { loadProducts() } }
-                        products.isEmpty() -> LazyColumn(Modifier.fillMaxSize()) {
-                            item { EmptyBox("No products found") }
-                        }
-                        else -> LazyVerticalGrid(
-                            columns = GridCells.Fixed(2),
-                            modifier = Modifier.fillMaxSize(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            items(products.size) { idx ->
-                                val p = products[idx]
-                                AppCard(onClick = { addProduct(p) }) {
-                                    Column {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            NetworkImage(p.s("image_url"), 44.dp)
-                                            Spacer(Modifier.width(8.dp))
-                                            if (addingId == p.i("id")) {
-                                                CircularProgressIndicator(
-                                                    color = Blue,
-                                                    modifier = Modifier.size(18.dp),
-                                                    strokeWidth = 2.dp
-                                                )
-                                            } else {
-                                                StockBadge(p.d("stock"))
-                                            }
-                                        }
-                                        Spacer(Modifier.height(8.dp))
-                                        Text(
-                                            p.s("name") ?: "-",
-                                            fontWeight = FontWeight.SemiBold, color = Ink,
-                                            maxLines = 2, overflow = TextOverflow.Ellipsis,
-                                            fontSize = 14.sp
-                                        )
-                                        val meta = listOfNotNull(p.s("category_name"), p.s("brand_name"))
-                                            .joinToString("  •  ")
-                                        if (meta.isNotBlank()) {
-                                            Text(meta, color = Grey, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        }
-                                        p.s("sku")?.let {
-                                            Text("SKU: $it", color = Grey, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        }
-                                        Spacer(Modifier.height(6.dp))
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Text(rs(p.d("price")), fontWeight = FontWeight.ExtraBold, color = Blue, fontSize = 15.sp)
-                                            Spacer(Modifier.weight(1f))
-                                            Box(
-                                                Modifier.size(26.dp)
-                                                    .background(Blue, RoundedCornerShape(8.dp)),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Icon(Icons.Filled.Add, contentDescription = "Add", tint = Color.White, modifier = Modifier.size(17.dp))
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            if (cart.isNotEmpty()) {
-                Spacer(Modifier.height(8.dp))
-                Button(
-                    onClick = { stage = PosStage.CART },
-                    modifier = Modifier.fillMaxWidth().height(56.dp),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Green)
-                ) {
-                    Icon(Icons.Filled.ShoppingCart, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        "Cart (${cart.sumOf { it.qty }.let { qty(it) }} items)  •  ${rs(total)}",
-                        fontWeight = FontWeight.Bold, fontSize = 16.sp
-                    )
-                }
-                Spacer(Modifier.height(12.dp))
-            }
-        }
-
-        PosStage.CART -> Column(Modifier.fillMaxSize().padding(horizontal = 16.dp).verticalScroll(rememberScrollState())) {
-            Spacer(Modifier.height(12.dp))
-            AppCard(onClick = { showCustomerPicker = true }) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.Person, contentDescription = null, tint = Blue)
-                    Spacer(Modifier.width(10.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("Customer", color = Grey, fontSize = 12.sp)
-                        Text(customerName, fontWeight = FontWeight.Bold, color = Ink)
-                    }
-                    Text("Change", color = Blue, fontWeight = FontWeight.SemiBold)
-                }
-            }
-            Spacer(Modifier.height(10.dp))
-            AppCard {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (customerId == null) {
-                        Text("Walking customer (optional)", fontWeight = FontWeight.SemiBold, color = Ink, fontSize = 14.sp)
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Box(Modifier.weight(1f)) {
-                                FormField("Name", walkingName, { walkingName = it })
-                            }
-                            Box(Modifier.weight(1f)) {
-                                FormField(
-                                    "Phone", walkingPhone, { walkingPhone = it },
-                                    keyboardType = androidx.compose.ui.text.input.KeyboardType.Phone
-                                )
-                            }
-                        }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        if (salesmen.isNotEmpty()) {
-                            Box(Modifier.weight(1f)) {
-                                IdDropdown(
-                                    "Salesman", salesmen, salesmanId,
-                                    onSelect = { salesmanId = it },
-                                    allowNone = false
-                                )
-                            }
-                        }
-                        Box(Modifier.weight(1f)) {
-                            DateField("Sale date", saleDate, { saleDate = it })
-                        }
-                    }
-                    if (taxEnabledInConfig) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text("$taxName ${qty(taxPercent)}%", fontWeight = FontWeight.SemiBold, color = Ink, fontSize = 14.sp)
-                                Text("Add tax on top of the discounted total", color = Grey, fontSize = 12.sp)
-                            }
-                            Switch(checked = applyTax, onCheckedChange = { applyTax = it })
-                        }
-                    }
-                }
-            }
-            Spacer(Modifier.height(10.dp))
-            if (message != null) {
-                MessageBanner(message, messageIsError)
-                Spacer(Modifier.height(8.dp))
-            }
-            if (cart.isEmpty()) {
-                EmptyBox("Cart is empty. Go back and tap products to add.")
-            } else {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    cart.forEachIndexed { idx, item ->
-                        CartLine(
-                            item = item,
-                            onUpdate = { cart[idx] = it },
-                            onRemove = { cart.removeAt(idx) },
-                            onPickSerials = if (item.variantId != null) {
-                                { serialPickerIndex = idx }
-                            } else null
-                        )
-                    }
-                }
-            }
-            Spacer(Modifier.height(10.dp))
-            AppCard {
-                Column {
-                    DiscountInput(
-                        label = "Bill discount",
-                        type = billDiscountType,
-                        value = orderDiscount,
-                        onTypeChange = { billDiscountType = it },
-                        onValueChange = { orderDiscount = it }
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    FormField("Note", note, { note = it })
-                    Spacer(Modifier.height(8.dp))
-                    KeyValue("Subtotal", rs(subtotal))
-                    if (itemDiscounts > 0) KeyValue("Item discounts", "-${rs(itemDiscounts)}", Red)
-                    if (orderDisc > 0) KeyValue("Bill discount", "-${rs(orderDisc)}", Red)
-                    if (taxAmount > 0) KeyValue("$taxName ${qty(taxPercent)}%", "+${rs(taxAmount)}")
-                    KeyValue("Grand total", rs(total), Blue, bold = true)
-                }
-            }
-            Spacer(Modifier.height(10.dp))
-            OutlinedButton(
-                onClick = { holdBill() },
-                enabled = cart.isNotEmpty() && !holding,
-                modifier = Modifier.fillMaxWidth().height(48.dp),
-                shape = RoundedCornerShape(14.dp)
-            ) {
-                if (holding) {
-                    CircularProgressIndicator(color = Blue, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Holding...", fontWeight = FontWeight.Bold)
-                } else {
-                    Icon(Icons.Filled.PauseCircle, contentDescription = null, modifier = Modifier.size(19.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Hold bill", fontWeight = FontWeight.Bold)
-                }
-            }
-            Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedButton(
-                    onClick = { stage = PosStage.PRODUCTS },
-                    modifier = Modifier.weight(1f).height(52.dp),
-                    shape = RoundedCornerShape(14.dp)
-                ) { Text("Add more", fontWeight = FontWeight.Bold) }
-                Button(
-                    onClick = {
-                        if (payments.all { parseAmount(it.amount) <= 0 }) {
-                            payments.clear()
-                            payments.add(
-                                PaymentRow(
-                                    id = nextPaymentId++, method = 1,
-                                    amount = fmtInput(total), chequeDate = todayIso(),
-                                    bankId = banks.firstOrNull()?.first
-                                )
-                            )
-                        }
-                        checkoutError = null
-                        stage = PosStage.PAYMENT
-                    },
-                    enabled = cart.isNotEmpty(),
-                    modifier = Modifier.weight(1.4f).height(52.dp),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Green)
-                ) { Text("Payment  •  ${rs(total)}", fontWeight = FontWeight.Bold, fontSize = 15.sp) }
-            }
-            Spacer(Modifier.height(96.dp))
-        }
-
         PosStage.PAYMENT -> Column(
             Modifier.fillMaxSize().padding(horizontal = 16.dp).verticalScroll(rememberScrollState())
         ) {
@@ -1628,41 +1358,24 @@ fun CartLine(
         Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(
-                        item.displayName, fontWeight = FontWeight.SemiBold, color = Ink,
-                        fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis
-                    )
+                    Text(item.displayName, fontWeight = FontWeight.SemiBold, color = Ink, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text(
                         "${rs(item.unitPrice)} / pc" + when {
                             item.discountAmount <= 0 -> ""
-                            item.discountType == "percent" ->
-                                "  •  ${qty(item.discountValue)}% off (-${rs(item.discountAmount)})"
-                            else -> "  •  discount ${rs(item.discountAmount)}"
+                            item.discountType == "percent" -> "  \u2022  ${qty(item.discountValue)}% off (-${rs(item.discountAmount)})"
+                            else -> "  \u2022  discount ${rs(item.discountAmount)}"
                         },
                         color = Grey, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
                     )
                     if (item.serials.isNotEmpty()) {
-                        Text(
-                            "S/N: " + item.serials.joinToString(", "),
-                            color = Green, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis
-                        )
+                        Text("S/N: " + item.serials.joinToString(", "), color = Green, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 QtyStepper(item.qty, { q ->
-                    if (q <= 0) onRemove() else onUpdate(
-                        item.copy(
-                            qty = q,
-                            serials = item.serials.take(q.toInt().coerceAtLeast(0)),
-                            serialIds = item.serialIds.take(q.toInt().coerceAtLeast(0))
-                        )
-                    )
+                    if (q <= 0) onRemove() else onUpdate(item.copy(qty = q, serials = item.serials.take(q.toInt().coerceAtLeast(0)), serialIds = item.serialIds.take(q.toInt().coerceAtLeast(0))))
                 })
                 Spacer(Modifier.width(6.dp))
-                Text(
-                    rs(item.lineTotal), fontWeight = FontWeight.Bold, color = Ink, fontSize = 14.sp,
-                    maxLines = 1, softWrap = false
-                )
+                Text(rs(item.lineTotal), fontWeight = FontWeight.Bold, color = Ink, fontSize = 14.sp, maxLines = 1, softWrap = false)
                 IconButton(onClick = { showEdit = true }, modifier = Modifier.size(34.dp)) {
                     Icon(Icons.Filled.Edit, contentDescription = "Edit price/discount", tint = Blue, modifier = Modifier.size(18.dp))
                 }
@@ -1674,10 +1387,7 @@ fun CartLine(
                 TextButton(onClick = onPickSerials, modifier = Modifier.height(34.dp)) {
                     Icon(Icons.Filled.QrCodeScanner, contentDescription = null, modifier = Modifier.size(15.dp))
                     Spacer(Modifier.width(5.dp))
-                    Text(
-                        "Serial / IMEI (${item.serials.size}/${qty(item.qty)})",
-                        fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1, softWrap = false
-                    )
+                    Text("Serial / IMEI (${item.serials.size}/${qty(item.qty)})", fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1, softWrap = false)
                 }
             }
         }
