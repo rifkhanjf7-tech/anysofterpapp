@@ -238,16 +238,16 @@ fun RepairJobCard(
                     )
                 }
             Spacer(Modifier.height(6.dp))
+            Text(
+                "Total ${rs(repairTotal(job))}" +
+                    if (job.d("advance_paid") > 0) {
+                        "  •  Advance ${rs(job.d("advance_paid"))}"
+                    } else "",
+                color = Grey, fontSize = 11.sp, maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(
-                        "Total ${rs(repairTotal(job))}" +
-                            if (job.d("advance_paid") > 0) {
-                                "  •  Advance ${rs(job.d("advance_paid"))}"
-                            } else "",
-                        color = Grey, fontSize = 11.sp, maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
                     Text(
                         "Balance ${rs(balance)}",
                         fontWeight = FontWeight.ExtraBold,
