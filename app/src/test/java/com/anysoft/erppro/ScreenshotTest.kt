@@ -533,7 +533,7 @@ class ScreenshotTest {
 
     private fun product(id: Int, name: String, price: Double, stock: Int, sku: String) = JSONObject()
         .put("id", id).put("name", name).put("price", price).put("stock", stock)
-        .put("sku", sku).put("barcode", sku)
+        .put("sku", sku).put("barcode", sku).put("cost_price", price * 0.8)
         .put("category_name", "Audio & Sound").put("brand_name", "Anker")
         .put("show_on_web", true).put("is_digital", false)
 
