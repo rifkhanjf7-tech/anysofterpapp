@@ -862,7 +862,7 @@ fun PosScreen() {
                                 ) {
                                     Column {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
-                                            NetworkImage(p.s("image_url"), 36.dp)
+                                            NetworkImage(p.s("image_url"), 32.dp)
                                             Spacer(Modifier.width(8.dp))
                                             if (addingId == p.i("id")) {
                                                 CircularProgressIndicator(
@@ -873,7 +873,7 @@ fun PosScreen() {
                                                     "\u25cf Stock ${qty(p.d("stock"))}" +
                                                         if (inCart > 0) " \u00b7 Cart ${qty(inCart)}" else "",
                                                     color = if (p.d("stock") > 0) Green else Red,
-                                                    fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+                                                    fontSize = 10.sp, fontWeight = FontWeight.SemiBold,
                                                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                                                     modifier = Modifier.weight(1f)
                                                 )
