@@ -258,15 +258,15 @@ fun QuotationDetailScreen(
                         )
                     }
                     item {
-                        WhatsAppButton(
+                        WhatsAppInvoiceButton(
                             phone = whatsAppPhoneOf(
                                 q.s("whatsapp_phone"),
                                 q.s("customer_phone"),
                                 q.s("phone"),
                                 q.s("walking_phone")
                             ),
-                            text = quotationWhatsAppText(q),
-                            label = "Send quotation on WhatsApp"
+                            label = "Send quotation on WhatsApp",
+                            doc = { invoiceDocFromQuotation(q) }
                         )
                     }
                     item {

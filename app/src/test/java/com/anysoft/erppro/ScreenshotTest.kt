@@ -28,6 +28,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -427,6 +428,38 @@ class ScreenshotTest {
         }
         waitText("PO-20261220-000123")
         capture("22-supplier-ledger")
+    }
+
+    @Test
+    fun whatsAppInvoiceDialogAndImage() {
+        composeRule.setContent {
+            Shell("Sale Details", "sales", back = true) {
+                WhatsAppInvoiceDialog(
+                    initialPhone = "+94771234567",
+                    title = "Send invoice on WhatsApp",
+                    onDismiss = {}, onSend = { _, _ -> }
+                )
+            }
+        }
+        waitText("WhatsApp number")
+        capture("23-whatsapp-invoice-dialog", dialog = true)
+    }
+
+    @Test
+    fun invoiceShareImage() {
+        val doc = invoiceDocFromSale(saleDetail())
+        composeRule.setContent {
+            Shell("Invoice", "sales", back = true) {
+                androidx.compose.foundation.Image(
+                    bitmap = renderInvoiceBitmap(doc).asImageBitmap(),
+                    contentDescription = "Invoice image",
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = androidx.compose.ui.layout.ContentScale.Fit
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        capture("24-invoice-share-image")
     }
 
     @Test

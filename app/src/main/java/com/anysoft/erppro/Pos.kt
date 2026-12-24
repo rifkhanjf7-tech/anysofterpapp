@@ -1469,7 +1469,7 @@ fun PosScreen() {
                 Badge("Loyalty points earned: ${success!!.i("earned_points")}", AmberLight, Amber)
             }
             Spacer(Modifier.height(10.dp))
-            WhatsAppButton(
+            WhatsAppInvoiceButton(
                 phone = whatsAppPhoneOf(
                     success?.s("whatsapp_phone"),
                     success?.s("customer_phone"),
@@ -1477,8 +1477,17 @@ fun PosScreen() {
                     customerPhone,
                     walkingPhone
                 ),
-                text = success?.let { invoiceWhatsAppText(it) } ?: "",
-                label = "Send invoice on WhatsApp"
+                label = "Send invoice on WhatsApp",
+                doc = {
+                    success?.let { invoiceDocFromSale(it) } ?: InvoiceDoc(
+                        title = "INVOICE", storeName = "Anysoft ERP",
+                        storeAddress = null, storePhone = null, storeEmail = null,
+                        footer = null, docNoLabel = "Invoice No", docNo = "-",
+                        dateText = "", customerName = null, lines = emptyList(),
+                        subtotal = 0.0, discount = 0.0, tax = 0.0,
+                        extraCharges = emptyList(), total = 0.0
+                    )
+                }
             )
             Spacer(Modifier.height(10.dp))
             OutlinedButton(

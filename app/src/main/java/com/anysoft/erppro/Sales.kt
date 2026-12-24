@@ -340,15 +340,15 @@ fun OrderDetailScreen(isPurchase: Boolean, orderId: Int, onDeleted: () -> Unit =
                     }
                     if (!isPurchase) {
                         item {
-                            WhatsAppButton(
+                            WhatsAppInvoiceButton(
                                 phone = whatsAppPhoneOf(
                                     o.s("whatsapp_phone"),
                                     o.s("customer_phone"),
                                     o.s("phone"),
                                     o.optJSONObject("customer")?.s("phone")
                                 ),
-                                text = invoiceWhatsAppText(o),
-                                label = "Send invoice on WhatsApp"
+                                label = "Send invoice on WhatsApp",
+                                doc = { invoiceDocFromSale(o) }
                             )
                         }
                         item { SectionTitle("Invoice preview") }
