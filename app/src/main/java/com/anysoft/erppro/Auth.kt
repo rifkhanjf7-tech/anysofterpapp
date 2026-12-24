@@ -27,6 +27,9 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -166,7 +169,8 @@ fun ServerScreen(onSaved: () -> Unit, onBack: (() -> Unit)? = null) {
 
 @Composable
 fun LoginScreen(onLoggedIn: () -> Unit, onChangeServer: () -> Unit) {
-    var username by remember { mutableStateOf("") }
+    var username by remember { mutableStateOf(Prefs.savedUsername ?: "") }
+    var rememberLogin by remember { mutableStateOf(Prefs.rememberLogin) }
     var password by remember { mutableStateOf("") }
     var showPassword by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(false) }
@@ -182,7 +186,7 @@ fun LoginScreen(onLoggedIn: () -> Unit, onChangeServer: () -> Unit) {
         error = null
         scope.launch {
             try {
-                Api.login(username.trim(), password)
+                Api.login(username.trim(), password, rememberLogin)
                 onLoggedIn()
             } catch (e: ApiException) {
                 error = e.message
@@ -225,6 +229,24 @@ fun LoginScreen(onLoggedIn: () -> Unit, onChangeServer: () -> Unit) {
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
             colors = fieldColors()
         )
+        Spacer(Modifier.height(6.dp))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth()
+                .clickable { rememberLogin = !rememberLogin }
+        ) {
+            Checkbox(
+                checked = rememberLogin,
+                onCheckedChange = { rememberLogin = it }
+            )
+            Column {
+                Text("Remember login", fontWeight = FontWeight.SemiBold, color = Ink)
+                Text(
+                    "Stay signed in on this phone until you log out",
+                    color = Grey, fontSize = 12.sp
+                )
+            }
+        }
         if (error != null) {
             Spacer(Modifier.height(10.dp))
             Box(

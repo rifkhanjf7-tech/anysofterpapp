@@ -50,37 +50,76 @@ object Prefs {
             plain
         }
         if (sp !== plain) {
-            // One-time migration from the pre-1.7 plain store.
+            // Migration from the plain store. Plain values win: they are
+            // only there when a previous open fell back to plain storage
+            // (Keystore hiccup), so they are newer than the secure copy.
+            // The old code kept the stale secure token and deleted the
+            // fresh plain one — a saved login could silently revert.
             val editor = sp.edit()
             var migrated = false
-            listOf("server", "token", "user").forEach { key ->
-                if (!sp.contains(key)) {
-                    plain.getString(key, null)?.let {
-                        editor.putString(key, it)
-                        migrated = true
-                    }
+            listOf("server", "token", "user", "username").forEach { key ->
+                plain.getString(key, null)?.let {
+                    editor.putString(key, it)
+                    migrated = true
                 }
             }
-            if (migrated) editor.apply()
-            plain.edit().remove("server").remove("token").remove("user").apply()
+            if (plain.contains("remember")) {
+                editor.putBoolean("remember", plain.getBoolean("remember", true))
+                migrated = true
+            }
+            if (migrated) editor.commit()
+            plain.edit().remove("server").remove("token").remove("user")
+                .remove("username").remove("remember").commit()
         }
     }
 
+    // commit() (not apply()) for session values: apply() is async and a
+    // token could be lost if the app is killed/updated right after login.
     var server: String
         get() = sp.getString("server", DEFAULT_SERVER) ?: DEFAULT_SERVER
-        set(value) = sp.edit().putString("server", normalizeServer(value)).apply()
+        set(value) {
+            sp.edit().putString("server", normalizeServer(value)).commit()
+        }
+
+    /** "Remember login" choice, default on. Off = token kept in memory
+     *  only for this app session, nothing persisted. */
+    var rememberLogin: Boolean
+        get() = sp.getBoolean("remember", true)
+        set(value) {
+            sp.edit().putBoolean("remember", value).commit()
+        }
+
+    var savedUsername: String?
+        get() = sp.getString("username", null)
+        set(value) {
+            sp.edit().apply {
+                if (value == null) remove("username") else putString("username", value)
+            }.commit()
+        }
+
+    // In-memory session token for remember-off logins.
+    private var sessionToken: String? = null
+    private var sessionUserJson: String? = null
 
     var token: String?
-        get() = sp.getString("token", null)
-        set(value) = sp.edit().apply {
-            if (value == null) remove("token") else putString("token", value)
-        }.apply()
+        get() = sessionToken ?: if (rememberLogin) sp.getString("token", null) else null
+        set(value) {
+            sessionToken = value
+            sp.edit().apply {
+                if (value == null || !rememberLogin) remove("token")
+                else putString("token", value)
+            }.commit()
+        }
 
     var userJson: String?
-        get() = sp.getString("user", null)
-        set(value) = sp.edit().apply {
-            if (value == null) remove("user") else putString("user", value)
-        }.apply()
+        get() = sessionUserJson ?: if (rememberLogin) sp.getString("user", null) else null
+        set(value) {
+            sessionUserJson = value
+            sp.edit().apply {
+                if (value == null || !rememberLogin) remove("user")
+                else putString("user", value)
+            }.commit()
+        }
 
     fun user(): JSONObject? = try {
         userJson?.let { JSONObject(it) }
@@ -88,9 +127,12 @@ object Prefs {
         null
     }
 
+    /** Manual logout / server change / server-rejected token only.
+     *  Keeps server, saved username and the remember choice. */
     fun clearSession() {
-        token = null
-        userJson = null
+        sessionToken = null
+        sessionUserJson = null
+        sp.edit().remove("token").remove("user").commit()
     }
 
     /** Saved Bluetooth thermal printer (58mm). */
@@ -278,11 +320,16 @@ object Api {
             }
         }
 
-    suspend fun login(username: String, password: String): JSONObject {
+    suspend fun login(
+        username: String, password: String, remember: Boolean = true
+    ): JSONObject {
         val data = post(
             "login",
             JSONObject().put("username", username).put("password", password)
         ) as JSONObject
+        // Set the remember choice first so token/user persistence follows it.
+        Prefs.rememberLogin = remember
+        Prefs.savedUsername = if (remember) username else null
         Prefs.token = data.optString("token").ifBlank { null }
         data.optJSONObject("user")?.let { Prefs.userJson = it.toString() }
         return data

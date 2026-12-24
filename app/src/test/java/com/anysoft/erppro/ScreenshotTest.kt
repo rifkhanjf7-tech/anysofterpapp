@@ -168,6 +168,17 @@ class ScreenshotTest {
     // ---------------------------------------------------------------- tests
 
     @Test
+    fun loginRemember() {
+        composeRule.setContent {
+            Shell(null, "more") {
+                LoginScreen(onLoggedIn = {}, onChangeServer = {})
+            }
+        }
+        waitText("Remember login")
+        capture("21-login-remember")
+    }
+
+    @Test
     fun dashboard() {
         composeRule.setContent {
             Shell("Dashboard", "dashboard") {
