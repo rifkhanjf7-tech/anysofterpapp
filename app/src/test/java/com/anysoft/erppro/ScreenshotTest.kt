@@ -221,7 +221,7 @@ class ScreenshotTest {
         }
         waitText("Anker 737 Power Bank")
         composeRule.mainClock.autoAdvance = false
-        fun settle() = composeRule.mainClock.advanceTimeBy(3_000)
+        fun settle() = repeat(30) { composeRule.mainClock.advanceTimeByFrame() }
         fun captureNow(name: String, dialog: Boolean = false) {
             settle()
             if (dialog) {
