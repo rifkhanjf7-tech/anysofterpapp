@@ -395,8 +395,17 @@ fun PosScreen() {
                 return
             }
         }
+        val badAmount = extraCharges.firstOrNull {
+            (it.description.isNotBlank() || it.amount.isNotBlank()) &&
+                it.amountValue <= 0
+        }
+        if (badAmount != null) {
+            checkoutError = "Extra charge amount must be above Rs. 0 — " +
+                "fix or remove that row in Options."
+            return
+        }
         val badCharge = extraCharges.firstOrNull {
-            it.amountValue != 0.0 && it.description.isBlank()
+            it.amountValue > 0 && it.description.isBlank()
         }
         if (badCharge != null) {
             checkoutError = "Enter a description for each extra charge, or remove the row."
@@ -565,7 +574,17 @@ fun PosScreen() {
 
     fun holdBill() {
         if (cart.isEmpty() || holding) return
-        if (extraCharges.any { it.amountValue != 0.0 && it.description.isBlank() }) {
+        if (extraCharges.any {
+                (it.description.isNotBlank() || it.amount.isNotBlank()) &&
+                    it.amountValue <= 0
+            }) {
+            showMsg(
+                "Extra charge amount must be above Rs. 0 — fix or remove that row.",
+                true
+            )
+            return
+        }
+        if (extraCharges.any { it.amountValue > 0 && it.description.isBlank() }) {
             showMsg("Enter a description for each extra charge, or remove the row.", true)
             return
         }

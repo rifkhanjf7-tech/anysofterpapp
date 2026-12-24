@@ -78,8 +78,10 @@ data class ExtraCharge(
     val amount: String = ""
 ) {
     val amountValue: Double get() = parseAmount(amount)
-    /** Rows the cashier actually filled in (blank rows are ignored). */
-    val isActive: Boolean get() = description.isNotBlank() && amountValue != 0.0
+    /** Rows that count toward the total. The API only accepts amount > 0,
+     *  so zero/negative rows never count (the editor flags them inline
+     *  and checkout/hold block until fixed or removed). */
+    val isActive: Boolean get() = description.isNotBlank() && amountValue > 0
 }
 
 /** Rs. amount of a percent/amount discount on [base], capped at [base]. */

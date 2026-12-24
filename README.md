@@ -113,3 +113,15 @@ artifact.
 - Checkout and hold/resume send `custom_items[] {description, qty,
   unit_price}` and `extra_charges[] {description, amount}`; sale detail,
   invoice preview/print and the WhatsApp invoice show both.
+
+## v2.2
+
+- **Quick Add fix** — Quick Add Product now uses `POST products/quick`
+  (add_product OR view_pos, `show_on_web=false`) instead of the full
+  `products` POST, so a POS-only cashier can use it and a quick-added till
+  item never appears on the public store.
+- **Extra charge validation** — zero/negative extra-charge amounts are
+  flagged inline in cart Options and blocked at checkout/hold (the API
+  only accepts amount > 0); they no longer count toward totals. Quick
+  Sale qty must be a whole number above 0 and unit price cannot be
+  negative, matching the API.

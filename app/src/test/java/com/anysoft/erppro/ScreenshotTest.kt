@@ -250,7 +250,10 @@ class ScreenshotTest {
         composeRule.onNodeWithTag("quick-cost").performTextInput("500")
         composeRule.onNodeWithText("Save product & add to cart").performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 10_000) { added.isNotEmpty() }
-        check(added[0].productId == 99 && !added[0].isCustom) {
+        check(
+            added[0].productId == 99 && added[0].variantId == 990 &&
+                !added[0].isCustom
+        ) {
             "quick product not added: $added"
         }
         // Quick Sale tab: custom line, no product created
@@ -268,6 +271,32 @@ class ScreenshotTest {
                 added[1].productName == "Screen protector fitting service" &&
                 added[1].unitPrice == 1500.0
         ) { "quick sale item not added: $added" }
+    }
+
+    @Test
+    fun extraChargeInvalidAmount() {
+        composeRule.setContent {
+            Shell(null, "pos") {
+                androidx.compose.foundation.layout.Column(
+                    Modifier.padding(16.dp)
+                ) {
+                    AppCard {
+                        ExtraChargesEditor(
+                            charges = listOf(
+                                ExtraCharge(
+                                    id = 1, description = "Delivery",
+                                    amount = "-500"
+                                )
+                            ),
+                            onAdd = {}, onUpdate = { _, _ -> },
+                            onRemove = {}
+                        )
+                    }
+                }
+            }
+        }
+        waitText("must be above Rs. 0")
+        capture("15-pos-extra-charge-invalid")
     }
 
     @Test
@@ -484,9 +513,10 @@ class ScreenshotTest {
                 .put(JSONObject().put("id", 1).put("name", "Piece"))
             route == "products/generate-sku" -> JSONObject().put("sku", "890123456789")
             route == "products/check-sku" -> JSONObject().put("exists", false)
-            route == "products" && method == "POST" -> JSONObject()
+            route == "products/quick" && method == "POST" -> JSONObject()
                 .put("id", 99).put("name", "USB-C Cable 1m Braided")
                 .put("sku", "890123456789").put("price", 850.0).put("stock", 1)
+                .put("show_on_web", false).put("variant_id", 990)
                 .put(
                     "variants", JSONArray().put(
                         JSONObject()

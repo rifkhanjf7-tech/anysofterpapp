@@ -46,14 +46,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
-import org.json.JSONArray
 import org.json.JSONObject
 
 /**
  * POS Quick Add dialog with two tabs:
- *  - "Quick Add Product": creates a real product (SKU auto-generated via
- *    products/generate-sku, same payload shape as the full product form)
- *    and drops it straight into the cart.
+ *  - "Quick Add Product": creates a real product via POST products/quick
+ *    (add_product OR view_pos; show_on_web=false, so a till item never
+ *    appears on the public store) and drops it straight into the cart.
  *  - "Quick Sale Item": a custom cart line (description / qty / unit
  *    price) with no product created; checkout sends it as custom_items[].
  */
@@ -113,43 +112,45 @@ fun QuickAddContent(
             error = "Enter the product name."
             return
         }
-        if (price.isBlank() || parseAmount(price) < 0) {
+        if (price.isBlank()) {
             error = "Enter the selling price."
+            return
+        }
+        if (parseAmount(price) < 0) {
+            error = "Selling price cannot be below Rs. 0."
+            return
+        }
+        if (parseAmount(cost) < 0) {
+            error = "Cost price cannot be below Rs. 0."
+            return
+        }
+        val stockQty = parseAmount(stock)
+        if (stockQty < 0 || stockQty != kotlin.math.floor(stockQty)) {
+            error = "Stock qty must be a whole number, 0 or above."
             return
         }
         saving = true
         error = null
         scope.launch {
             try {
-                val stockQty = parseAmount(stock).coerceAtLeast(0.0)
-                val variant = JSONObject()
-                    .put("variant_name", "Default")
-                    .put("name", "Default")
-                    // Empty variant SKU = server auto-generates it.
-                    .put("sku", sku ?: "")
-                    .put("barcode", sku ?: "")
-                    .put("price", parseAmount(price))
-                    .put("selling_price", parseAmount(price))
-                    .put("cost_price", parseAmount(cost))
-                    .put("stock", stockQty)
-                    .put("quantity", stockQty)
-                    .put("warranty_days", 0)
-                    .put("serials", JSONArray())
+                // products/quick (API 2.6): add_product OR view_pos,
+                // show_on_web defaults false server-side; send it
+                // explicitly so a quick-added till item can never appear
+                // on the public store. Category omitted = default.
                 val body = JSONObject()
                     .put("name", name.trim())
-                    .put("product_name", name.trim())
-                    .put("sku", sku ?: "")
-                    .put("barcode", sku ?: "")
-                    .put("description", "")
+                    .put("price", parseAmount(price))
+                    .put("cost_price", parseAmount(cost))
+                    .put("stock", stockQty.toInt())
                     .put("show_on_web", false)
                     .put("is_digital", false)
-                    .put("variants", JSONArray().put(variant))
+                if (!sku.isNullOrBlank()) {
+                    body.put("sku", sku)
+                    body.put("barcode", sku)
+                }
                 if (categoryId != null) body.put("category_id", categoryId)
-                else body.put("category_id", JSONObject.NULL)
-                body.put("brand_id", JSONObject.NULL)
-                body.put("unit_id", JSONObject.NULL)
 
-                val saved = Api.postRoute("products", body)
+                val saved = Api.postRoute("products/quick", body)
                 val product = objOf(saved, "product")
                 val productId = idOf(saved, "product")
                 if (productId <= 0) {
@@ -160,7 +161,8 @@ fun QuickAddContent(
                 val savedVariant = product.arr("variants").firstOrNull()
                 val item = CartItem(
                     productId = productId,
-                    variantId = savedVariant?.i("id")?.takeIf { it > 0 },
+                    variantId = product.i("variant_id").takeIf { it > 0 }
+                        ?: savedVariant?.i("id")?.takeIf { it > 0 },
                     productName = product.s("name") ?: product.s("product_name") ?: name.trim(),
                     variantName = savedVariant?.s("variant_name") ?: savedVariant?.s("name"),
                     sku = savedVariant?.s("sku") ?: product.s("sku") ?: sku,
@@ -183,12 +185,16 @@ fun QuickAddContent(
             return
         }
         val q = parseAmount(qtyText)
-        if (q <= 0) {
-            error = "Enter a quantity above 0."
+        if (q <= 0 || q != kotlin.math.floor(q)) {
+            error = "Enter a whole quantity above 0 (for example 1 or 2)."
             return
         }
-        if (unitPrice.isBlank() || parseAmount(unitPrice) < 0) {
+        if (unitPrice.isBlank()) {
             error = "Enter the unit price."
+            return
+        }
+        if (parseAmount(unitPrice) < 0) {
+            error = "Unit price cannot be below Rs. 0."
             return
         }
         val item = CartItem(
@@ -445,6 +451,7 @@ fun ExtraChargesEditor(
             }
         }
         charges.forEachIndexed { idx, charge ->
+          Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -470,6 +477,15 @@ fun ExtraChargesEditor(
                     )
                 }
             }
+            if (charge.amount.isNotBlank() && charge.amountValue <= 0) {
+                Text(
+                    "Extra charge amount must be above Rs. 0 — " +
+                        "enter a positive amount or remove this row.",
+                    color = Red, fontSize = 12.sp,
+                    modifier = Modifier.testTag("extra-amount-error-$idx")
+                )
+            }
+          }
         }
     }
 }
