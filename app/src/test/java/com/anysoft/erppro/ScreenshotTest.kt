@@ -1,0 +1,438 @@
+package com.anysoft.erppro
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Dashboard
+import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.PointOfSale
+import androidx.compose.material.icons.filled.ReceiptLong
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
+import com.github.takahirom.roborazzi.captureRoboImage
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+
+/**
+ * Screenshot tests: render the real screens at 360x800dp with fake API data
+ * (Api.fakeHandler) and capture PNGs to build/outputs/roborazzi for visual
+ * inspection of truncation / overlap / cut buttons. Run in CI via
+ * recordRoborazziDebug; images are uploaded as a workflow artifact.
+ */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "w360dp-h800dp")
+class ScreenshotTest {
+
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    @Before
+    fun setUp() {
+        Prefs.init(RuntimeEnvironment.getApplication())
+        Prefs.token = "fake-token"
+        Prefs.userJson = JSONObject()
+            .put("id", 1)
+            .put("username", "admin")
+            .put("role", "Admin")
+            .put("is_admin", true)
+            .put("company_name", "Anysoft Technologies")
+            .put("store_name", "Anysoft Technologies, Mawanella")
+            .put("permissions", JSONArray())
+            .toString()
+        Api.fakeHandler = { _, path -> fakeResponse(path) }
+        File("build/outputs/roborazzi").mkdirs()
+    }
+
+    // ---------------------------------------------------------------- shell
+
+    @OptIn(ExperimentalMaterial3Api::class)
+    @Composable
+    private fun Shell(title: String?, selected: String, back: Boolean = false, content: @Composable () -> Unit) {
+        MaterialTheme(
+            colorScheme = lightColorScheme(
+                primary = Blue, onPrimary = Color.White, background = Bg,
+                surface = Color.White, onBackground = Ink, onSurface = Ink
+            )
+        ) {
+            Box(Modifier.size(360.dp, 800.dp).background(Bg)) {
+                Scaffold(
+                    containerColor = Bg,
+                    topBar = {
+                        if (title != null) TopAppBar(
+                            title = { Text(title, fontWeight = FontWeight.Bold, color = Color.White) },
+                            navigationIcon = {
+                                if (back) IconButton(onClick = {}) {
+                                    Icon(
+                                        Icons.AutoMirrored.Filled.ArrowBack,
+                                        contentDescription = "Back", tint = Color.White
+                                    )
+                                }
+                            },
+                            colors = TopAppBarDefaults.topAppBarColors(containerColor = Blue)
+                        )
+                    },
+                    bottomBar = {
+                        NavigationBar(containerColor = Color.White) {
+                            val tabs = listOf(
+                                "dashboard" to ("Dashboard" to Icons.Filled.Dashboard),
+                                "pos" to ("POS" to Icons.Filled.PointOfSale),
+                                "products" to ("Products" to Icons.Filled.Inventory2),
+                                "sales" to ("Sales" to Icons.Filled.ReceiptLong),
+                                "more" to ("More" to Icons.Filled.MoreHoriz)
+                            )
+                            tabs.forEach { (key, labelIcon) ->
+                                NavigationBarItem(
+                                    selected = key == selected,
+                                    onClick = {},
+                                    icon = { Icon(labelIcon.second, contentDescription = labelIcon.first) },
+                                    label = {
+                                        Text(labelIcon.first, fontSize = 11.sp, maxLines = 1, softWrap = false)
+                                    },
+                                    colors = NavigationBarItemDefaults.colors(
+                                        selectedIconColor = Blue, selectedTextColor = Blue,
+                                        indicatorColor = BlueLight,
+                                        unselectedIconColor = Grey, unselectedTextColor = Grey
+                                    )
+                                )
+                            }
+                        }
+                    }
+                ) { padding ->
+                    Box(Modifier.fillMaxSize().padding(padding)) { content() }
+                }
+            }
+        }
+    }
+
+    @OptIn(ExperimentalRoborazziApi::class)
+    private fun capture(name: String) {
+        composeRule.waitForIdle()
+        composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/$name.png")
+    }
+
+    private fun waitText(text: String) {
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            composeRule.onAllNodesWithText(text, substring = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.waitForIdle()
+    }
+
+    // ---------------------------------------------------------------- tests
+
+    @Test
+    fun dashboard() {
+        composeRule.setContent {
+            Shell("Dashboard", "dashboard") {
+                DashboardScreen(onOpenTab = {}, onOpenProduct = {}, onOpenSale = {})
+            }
+        }
+        waitText("TODAY'S SALES")
+        capture("01-dashboard")
+    }
+
+    @Test
+    fun posExpandedCollapsedAndPayment() {
+        composeRule.setContent {
+            Shell(null, "pos") { PosScreen() }
+        }
+        waitText("Anker 737 Power Bank")
+        // Add a product -> cart expanded with the item row visible
+        composeRule.onAllNodesWithText("Anker 737 Power Bank", substring = true)[0]
+            .performClick()
+        waitText("Serial / IMEI")
+        capture("02-pos-cart-expanded")
+        // Collapse the cart sheet -> bar with count + total + Payment
+        composeRule.onNodeWithText("Cart").performClick()
+        composeRule.waitForIdle()
+        capture("03-pos-cart-collapsed")
+        // Expand again and go to split payment
+        composeRule.onNodeWithText("Cart").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Payment", substring = true).performClick()
+        waitText("Payment (split allowed)")
+        composeRule.onNodeWithText("Add payment", substring = true).performClick()
+        composeRule.waitForIdle()
+        capture("04-pos-payment-split")
+    }
+
+    @Test
+    fun productsList() {
+        composeRule.setContent {
+            Shell("Products", "products") {
+                ProductsScreen(onOpenProduct = {}, onAddProduct = {})
+            }
+        }
+        waitText("Anker 737 Power Bank")
+        capture("05-products-list")
+    }
+
+    @Test
+    fun productForm() {
+        composeRule.setContent {
+            Shell("Add Product", "products", back = true) {
+                ProductFormScreen(productId = null, onSaved = {})
+            }
+        }
+        waitText("Product name")
+        capture("06-product-form")
+    }
+
+    @Test
+    fun saleDetailsAndInvoicePreview() {
+        composeRule.setContent {
+            Shell("Sale Details", "sales", back = true) {
+                OrderDetailScreen(isPurchase = false, orderId = 1584, onDeleted = {})
+            }
+        }
+        waitText("Invoice preview")
+        capture("07-sale-details")
+        composeRule.onNodeWithText("Preview").performClick()
+        composeRule.waitForIdle()
+        capture("08-invoice-preview")
+    }
+
+    @Test
+    fun purchaseDetails() {
+        composeRule.setContent {
+            Shell("Purchase Details", "more", back = true) {
+                PurchaseDetailScreen(purchaseId = 1, onEdit = {}, onDeleted = {})
+            }
+        }
+        waitText("PO-20261204-0001")
+        capture("09-purchase-details")
+    }
+
+    @Test
+    fun customers() {
+        composeRule.setContent {
+            Shell("Customers", "more", back = true) { PeopleScreen(isSupplier = false) }
+        }
+        waitText("Mohamed Rifkhan")
+        capture("10-customers")
+    }
+
+    @Test
+    fun more() {
+        composeRule.setContent {
+            Shell("More", "more") {
+                MoreScreen(onOpenTab = {}, onChangeServer = {}, onLogout = {})
+            }
+        }
+        waitText("Quotations")
+        capture("11-more")
+    }
+
+    // ------------------------------------------------------------ fake data
+
+    private fun product(id: Int, name: String, price: Double, stock: Int, sku: String) = JSONObject()
+        .put("id", id).put("name", name).put("price", price).put("stock", stock)
+        .put("sku", sku).put("barcode", sku)
+        .put("category_name", "Audio & Sound").put("brand_name", "Anker")
+        .put("show_on_web", true).put("is_digital", false)
+
+    private fun products() = listOf(
+        product(1, "Anker 737 Power Bank (PowerCore 24K) 140W 24000mAh", 46500.0, 27, "ANK-737-140W"),
+        product(2, "JBL Flip 6 Portable Waterproof Bluetooth Speaker", 39500.0, 12, "JBL-FLIP6"),
+        product(3, "Razer DeathAdder V3 Pro Wireless Gaming Mouse", 51000.0, 8, "RZR-DAV3-PRO"),
+        product(4, "Samsung Galaxy A15 5G 256GB Smartphone", 84500.0, 15, "SAM-A15-256"),
+        product(5, "Apple AirPods Pro (2nd Generation) with MagSafe Case", 68500.0, 20, "APP-APP2"),
+        product(6, "USB-C Fast Charger 25W with Braided Cable 1.5m", 4500.0, 120, "CHG-25W")
+    )
+
+    private fun productDetail(id: Int): JSONObject {
+        val p = products().firstOrNull { it.optInt("id") == id } ?: products()[0]
+        return JSONObject(p.toString())
+            .put("description", "Original product with shop warranty.")
+            .put("category_id", 1).put("brand_id", 1).put("unit_id", 1)
+            .put("weight_kg", 0.64).put("height_cm", 15.5).put("width_cm", 5.5).put("length_cm", 5.5)
+            .put(
+                "variants", JSONArray().put(
+                    JSONObject()
+                        .put("id", id * 10).put("variant_name", "Standard")
+                        .put("sku", p.optString("sku")).put("barcode", p.optString("sku"))
+                        .put("price", p.optDouble("price")).put("selling_price", p.optDouble("price"))
+                        .put("cost_price", p.optDouble("price") * 0.8)
+                        .put("stock", p.optInt("stock")).put("warranty_days", 365)
+                )
+            )
+            .put("serials", JSONArray()).put("batches", JSONArray())
+            .put("image_items", JSONArray())
+    }
+
+    private fun saleDetail() = JSONObject()
+        .put("id", 1584).put("invoice_no", "INV-20261209-1584")
+        .put("created_at", "2026-12-09 07:12:00")
+        .put("customer_name", "Walking Customer").put("customer_phone", "077 123 4567")
+        .put("salesman", "admin").put("order_source", "pos")
+        .put("delivery_status", "pending").put("status", "paid")
+        .put("subtotal", 51000.0).put("discount", 1000.0).put("tax_amount", 0.0)
+        .put("grand_total", 50000.0).put("paid_amount", 50000.0).put("balance_due", 0.0)
+        .put(
+            "store", JSONObject()
+                .put("store_name", "Anysoft Technologies")
+                .put("address", "Blue Water Complex, Mawanella")
+                .put("phone", "+94 75 456 7774").put("email", "anysoftgsm@gmail.com")
+                .put("invoice_footer_msg", "Thank you for shopping with us! Please come again.")
+        )
+        .put(
+            "customer", JSONObject()
+                .put("name", "Walking Customer").put("phone", "077 123 4567")
+        )
+        .put(
+            "items", JSONArray().put(
+                JSONObject()
+                    .put("id", 1).put("product_name", "Razer DeathAdder V3 Pro Wireless Gaming Mouse")
+                    .put("variant_name", "Standard").put("sku", "RZR-DAV3-PRO")
+                    .put("quantity", 1).put("unit_price", 51000.0).put("total_price", 51000.0)
+                    .put("warranty_days", 365)
+            )
+        )
+        .put(
+            "payments", JSONArray()
+                .put(JSONObject().put("method", 1).put("method_name", "Cash").put("amount", 30000.0))
+                .put(
+                    JSONObject().put("method", 2).put("method_name", "Card")
+                        .put("amount", 20000.0).put("bank_name", "HNB")
+                )
+        )
+
+    private fun purchaseDetail() = JSONObject()
+        .put("id", 1).put("purchase_no", "PO-20261204-0001")
+        .put("purchase_date", "2026-12-04 01:43:00").put("created_at", "2026-12-04 01:43:00")
+        .put("supplier_name", "Global Tech Hub Imports").put("supplier_phone", "011 234 5678")
+        .put("status", "unpaid").put("payment_status", 0)
+        .put("grand_total", 1200.0).put("paid_amount", 0.0).put("due", 1200.0)
+        .put(
+            "items", JSONArray().put(
+                JSONObject()
+                    .put("id", 1)
+                    .put("product_name", "Anker 737 Power Bank (PowerCore 24K) 140W 24000mAh")
+                    .put("variant_name", "Standard").put("sku", "ANK-737-140W")
+                    .put("quantity", 10).put("unit_cost", 120.0).put("total_cost", 1200.0)
+                    .put("unit_price", 120.0).put("total_price", 1200.0)
+            )
+        )
+        .put("payments", JSONArray()).put("returns", JSONArray())
+
+    private fun fakeResponse(path: String): Any? {
+        val route = path.substringAfter("route=", path).substringBefore("&")
+        return when {
+            path == "dashboard" -> JSONObject()
+                .put("today_sales", 125500.0).put("today_sales_orders", 6)
+                .put("today_purchase", 48200.0).put("today_expenses", 3500.0)
+                .put("month_expenses", 45200.0).put("total_products", 248)
+                .put("total_customers", 132).put("total_suppliers", 18)
+                .put("low_stock_count", 7).put("active_repairs", 3)
+                .put("pending_commission", 8750.0)
+                .put(
+                    "recent_sales", JSONArray()
+                        .put(
+                            JSONObject().put("id", 1584).put("invoice_no", "INV-20261209-1584")
+                                .put("customer_name", "Walking Customer")
+                                .put("grand_total", 50000.0).put("status", "paid")
+                                .put("created_at", "2026-12-09 07:12:00")
+                        )
+                        .put(
+                            JSONObject().put("id", 1583).put("invoice_no", "INV-20261209-1583")
+                                .put("customer_name", "Mohamed Rifkhan")
+                                .put("grand_total", 39500.0).put("status", "paid")
+                                .put("created_at", "2026-12-09 06:40:00")
+                        )
+                )
+                .put(
+                    "low_stock", JSONArray().put(
+                        JSONObject().put("id", 3).put("name", "Razer DeathAdder V3 Pro")
+                            .put("stock", 2).put("price", 51000.0)
+                    )
+                )
+            path == "categories" || route == "categories" -> JSONArray()
+                .put(JSONObject().put("id", 1).put("name", "Audio & Sound"))
+                .put(JSONObject().put("id", 2).put("name", "Computer Components"))
+                .put(JSONObject().put("id", 3).put("name", "Phones & Tablets"))
+                .put(JSONObject().put("id", 4).put("name", "Accessories"))
+            route == "brands" -> JSONArray()
+                .put(JSONObject().put("id", 1).put("name", "Anker"))
+                .put(JSONObject().put("id", 2).put("name", "JBL"))
+            route == "units" -> JSONArray()
+                .put(JSONObject().put("id", 1).put("name", "Piece"))
+            route == "products/generate-sku" -> JSONObject().put("sku", "890123456789")
+            route == "products/check-sku" -> JSONObject().put("exists", false)
+            route == "pos/config" -> JSONObject()
+                .put("tax_enabled", false).put("tax_name", "VAT").put("tax_percent", 0)
+            route == "pos/salesmen" -> JSONArray()
+                .put(JSONObject().put("id", 1).put("username", "admin"))
+            route == "pos/drafts" -> JSONArray()
+            route == "banks" -> JSONArray()
+                .put(JSONObject().put("id", 1).put("name", "HNB"))
+                .put(JSONObject().put("id", 2).put("name", "Commercial Bank"))
+            path.startsWith("products?") -> JSONObject()
+                .put("items", JSONArray(products())).put("total", products().size)
+            path.startsWith("products/") ->
+                productDetail(path.removePrefix("products/").toIntOrNull() ?: 1)
+            path.startsWith("sales/") -> saleDetail()
+            path.startsWith("purchases/") -> purchaseDetail()
+            path.startsWith("customers") -> JSONObject()
+                .put(
+                    "items", JSONArray()
+                        .put(
+                            JSONObject().put("id", 1).put("name", "Mohamed Rifkhan")
+                                .put("phone", "077 545 3144").put("address", "Mawanella")
+                                .put("due", 12500.0).put("total_invoiced", 98500.0)
+                                .put("total_paid", 86000.0)
+                        )
+                        .put(
+                            JSONObject().put("id", 2).put("name", "Nimal Perera")
+                                .put("phone", "071 234 5678").put("address", "Kegalle")
+                                .put("due", 0.0).put("total_invoiced", 45000.0)
+                                .put("total_paid", 45000.0)
+                        )
+                        .put(
+                            JSONObject().put("id", 3).put("name", "Saman Kumara")
+                                .put("phone", "076 987 6543").put("address", "Mawanella")
+                                .put("due", 3200.0).put("total_invoiced", 3200.0)
+                                .put("total_paid", 0.0)
+                        )
+                )
+                .put("total", 3)
+            else -> JSONObject()
+        }
+    }
+}

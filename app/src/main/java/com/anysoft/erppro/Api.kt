@@ -137,6 +137,13 @@ fun normalizeServer(raw: String): String {
 class ApiException(message: String, val code: Int = 0) : Exception(message)
 
 object Api {
+    /**
+     * Test-only fake transport for screenshot tests: when set, requests are
+     * answered by this handler (method, path) instead of the network.
+     * Always null in the shipped app.
+     */
+    var fakeHandler: ((String, String) -> Any?)? = null
+
     val client: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
@@ -163,8 +170,12 @@ object Api {
 
     suspend fun deleteRoute(route: String): Any = delete("?route=$route")
 
-    private suspend fun request(method: String, path: String, body: JSONObject?): Any =
-        withContext(Dispatchers.IO) {
+    private suspend fun request(method: String, path: String, body: JSONObject?): Any {
+        fakeHandler?.let { handler ->
+            return handler(method, path)
+                ?: throw ApiException("No fake response for $method $path")
+        }
+        return withContext(Dispatchers.IO) {
             val builder = Request.Builder().url(base() + path)
                 .header("Accept", "application/json")
             Prefs.token?.let { builder.header("Authorization", "Bearer $it") }
@@ -213,6 +224,7 @@ object Api {
                 }
             }
         }
+    }
 
     /**
      * Multipart image upload (API 2.5): POST products/{id}/image with the
