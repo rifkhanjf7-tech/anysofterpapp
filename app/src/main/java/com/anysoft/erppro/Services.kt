@@ -89,9 +89,11 @@ fun repairStatusLabel(status: String?): String = when (
 }
 
 /** Open jobs shown in POS Services (received / in progress / ready). */
-fun isOpenRepairJob(job: JSONObject): Boolean =
-    job.s("status")?.trim()?.lowercase()?.replace('-', '_')?.replace(' ', '_')
-        in listOf(null, "", "received", "in_progress", "ready")
+fun isOpenRepairJob(job: JSONObject): Boolean {
+    val status = job.s("status")?.trim()?.lowercase()
+        ?.replace('-', '_')?.replace(' ', '_')
+    return status == null || status in listOf("", "received", "in_progress", "ready")
+}
 
 /** Cart line for a repair job: qty 1, unit price = balance to collect. */
 fun cartItemFromRepairJob(job: JSONObject): CartItem {

@@ -698,7 +698,7 @@ class ScreenshotTest {
         }
         waitText("Allocated 3 of 3")
         capture("34-pos-batch-split")
-        composeRule.onNodeWithText("Add to cart").performClick()
+        composeRule.onNodeWithText("Add to cart").performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 10_000) { confirmed.isNotEmpty() }
         // Split 3 = 2 from B-2026-001 + 1 from B-2026-002, separate
         // lines with each batch price.
