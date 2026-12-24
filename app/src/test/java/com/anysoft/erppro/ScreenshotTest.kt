@@ -536,6 +536,85 @@ class ScreenshotTest {
         capture("11-more")
     }
 
+    @Test
+    fun posServicesGridAndServiceOnlyCart() {
+        composeRule.setContent {
+            Shell(null, "pos") { PosScreen() }
+        }
+        waitText("Anker 737 Power Bank")
+        composeRule.onNodeWithText("Services").performClick()
+        waitText("Phone Repair Labour")
+        waitText("Quick Add Service")
+        capture("26-pos-services-grid")
+        // Service-only bill: no product in cart, Payment must enable.
+        composeRule.onAllNodesWithText("Phone Repair Labour", substring = true)[0]
+            .performClick()
+        waitText("3,500")
+        capture("27-pos-service-only-cart")
+        composeRule.onNodeWithText("Payment", substring = true).performClick()
+        waitText("Payment (split)")
+        waitText("Phone Repair Labour x1 (Service)")
+    }
+
+    @Test
+    fun posQuickAddServiceDialog() {
+        val saved = mutableListOf<JSONObject>()
+        composeRule.setContent {
+            Shell(null, "pos") {
+                androidx.compose.foundation.layout.Column(
+                    Modifier.padding(16.dp)
+                ) {
+                    Text(
+                        "Quick Add Service", fontWeight = FontWeight.Bold,
+                        fontSize = 20.sp, color = Ink
+                    )
+                    Spacer(Modifier.size(12.dp))
+                    AppCard {
+                        QuickAddServiceContent(
+                            existing = null,
+                            onSaved = { service, _ -> saved.add(service) },
+                            onDeleted = {},
+                            onDismiss = {}
+                        )
+                    }
+                }
+            }
+        }
+        waitText("Creates the service")
+        waitText("Income account")
+        composeRule.onNodeWithTag("service-name")
+            .performTextInput("Battery Replacement Labour")
+        composeRule.onNodeWithTag("service-price").performTextInput("2500")
+        composeRule.onNodeWithTag("service-description")
+            .performTextInput("Labour only, battery not included")
+        composeRule.waitForIdle()
+        capture("28-pos-quick-add-service")
+        composeRule.onNodeWithText("Save service & add to cart")
+            .performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 10_000) { saved.isNotEmpty() }
+        check(saved[0].i("id") == 71 && saved[0].d("price") == 2500.0) {
+            "quick service not saved: $saved"
+        }
+    }
+
+    @Test
+    fun posExtraChargeOnlyBill() {
+        composeRule.setContent {
+            Shell(null, "pos") { PosScreen() }
+        }
+        waitText("Anker 737 Power Bank")
+        // No product/service/custom line: an extra charge alone bills.
+        composeRule.onNodeWithText("Options").performClick()
+        waitText("Extra charges")
+        composeRule.onNodeWithText("Delivery").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("extra-amount-0").performTextInput("750")
+        waitText("750")
+        capture("29-pos-extra-charge-only")
+        composeRule.onNodeWithText("Payment", substring = true).performClick()
+        waitText("Payment (split)")
+    }
+
     // ------------------------------------------------------------ fake data
 
     private fun product(id: Int, name: String, price: Double, stock: Int, sku: String) = JSONObject()
@@ -579,8 +658,8 @@ class ScreenshotTest {
         .put("customer_name", "Walking Customer").put("customer_phone", "077 123 4567")
         .put("salesman", "admin").put("order_source", "pos")
         .put("delivery_status", "pending").put("status", "paid")
-        .put("subtotal", 52500.0).put("discount", 1000.0).put("tax_amount", 0.0)
-        .put("grand_total", 52000.0).put("paid_amount", 52000.0).put("balance_due", 0.0)
+        .put("subtotal", 56000.0).put("discount", 1000.0).put("tax_amount", 0.0)
+        .put("grand_total", 55500.0).put("paid_amount", 55500.0).put("balance_due", 0.0)
         .put(
             "custom_items", JSONArray().put(
                 JSONObject()
@@ -591,6 +670,16 @@ class ScreenshotTest {
         .put(
             "extra_charges", JSONArray().put(
                 JSONObject().put("description", "Delivery").put("amount", 500.0)
+            )
+        )
+        .put(
+            "service_items", JSONArray().put(
+                JSONObject()
+                    .put("id", 5).put("service_id", 3)
+                    .put("name", "Phone Repair Labour")
+                    .put("qty", 1).put("quantity", 1)
+                    .put("unit_price", 3500.0).put("total", 3500.0)
+                    .put("line_type", "service")
             )
         )
         .put(
@@ -610,7 +699,15 @@ class ScreenshotTest {
                     .put("id", 1).put("product_name", "Razer DeathAdder V3 Pro Wireless Gaming Mouse")
                     .put("variant_name", "Standard").put("sku", "RZR-DAV3-PRO")
                     .put("quantity", 1).put("unit_price", 51000.0).put("total_price", 51000.0)
-                    .put("warranty_days", 365)
+                    .put("warranty_days", 365).put("line_type", "product")
+            ).put(
+                // items[] repeats the service line (line_type flagged);
+                // renderers must not duplicate it.
+                JSONObject()
+                    .put("id", 5).put("product_name", "Phone Repair Labour")
+                    .put("name", "Phone Repair Labour")
+                    .put("quantity", 1).put("unit_price", 3500.0)
+                    .put("total_price", 3500.0).put("line_type", "service")
             )
         )
         .put(
@@ -618,7 +715,7 @@ class ScreenshotTest {
                 .put(JSONObject().put("method", 1).put("method_name", "Cash").put("amount", 30000.0))
                 .put(
                     JSONObject().put("method", 2).put("method_name", "Card")
-                        .put("amount", 22000.0).put("bank_name", "HNB")
+                        .put("amount", 25500.0).put("bank_name", "HNB")
                 )
         )
 
@@ -694,6 +791,47 @@ class ScreenshotTest {
                             .put("sku", "890123456789").put("price", 850.0)
                             .put("stock", 1)
                     )
+                )
+            route == "pos/services" && method == "GET" -> JSONArray()
+                .put(
+                    JSONObject().put("id", 3).put("name", "Phone Repair Labour")
+                        .put("description", "Repair labour charge")
+                        .put("price", 3500.0).put("is_active", true)
+                        .put("income_account_id", 90)
+                        .put("income_account_name", "Service Income")
+                )
+                .put(
+                    JSONObject().put("id", 4).put("name", "Data Transfer Service")
+                        .put("description", "Old phone to new phone")
+                        .put("price", 1500.0).put("is_active", true)
+                )
+                .put(
+                    JSONObject()
+                        .put("id", 5)
+                        .put("name", "Computer Service & Full Cleanup")
+                        .put("description", "Dust cleaning and thermal paste")
+                        .put("price", 4500.0).put("is_active", true)
+                )
+                .put(
+                    JSONObject().put("id", 6).put("name", "Screen Protector Fitting")
+                        .put("description", "Fitting only")
+                        .put("price", 500.0).put("is_active", true)
+                )
+            route == "pos/services/quick" && method == "POST" -> JSONObject()
+                .put("id", 71).put("name", "Battery Replacement Labour")
+                .put("description", "Labour only, battery not included")
+                .put("price", 2500.0).put("is_active", true)
+                .put("income_account_id", 90)
+                .put("income_account_name", "Service Income")
+            route == "pos/income-accounts" -> JSONArray()
+                .put(
+                    JSONObject().put("id", 90).put("account_code", "4150")
+                        .put("account_name", "Service Income")
+                        .put("is_default_service_income", true)
+                )
+                .put(
+                    JSONObject().put("id", 70).put("account_code", "4210")
+                        .put("account_name", "Technical Service & Repair Fees")
                 )
             route == "pos/config" -> JSONObject()
                 .put("tax_enabled", false).put("tax_name", "VAT").put("tax_percent", 0)

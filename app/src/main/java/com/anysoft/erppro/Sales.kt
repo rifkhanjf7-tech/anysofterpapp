@@ -402,10 +402,19 @@ fun OrderDetailScreen(isPurchase: Boolean, orderId: Int, onDeleted: () -> Unit =
                             }
                         }
                     }
-                    val lineItems = o.arr("items")
+                    val lineItems = o.arr("items").filter { li ->
+                        li.s("line_type") !in listOf("custom", "extra_charge", "service")
+                    }
                     val customItems = if (isPurchase) emptyList() else o.arr("custom_items")
-                    item { SectionTitle("Items (${lineItems.size + customItems.size})") }
-                    if (lineItems.isEmpty() && customItems.isEmpty()) {
+                    val serviceItems = if (isPurchase) emptyList() else o.arr("service_items")
+                    item {
+                        SectionTitle(
+                            "Items (${lineItems.size + customItems.size + serviceItems.size})"
+                        )
+                    }
+                    if (lineItems.isEmpty() && customItems.isEmpty() &&
+                        serviceItems.isEmpty()
+                    ) {
                         item { AppCard { EmptyBox("No rows") } }
                     } else {
                         items(lineItems.size) { idx ->
@@ -473,6 +482,36 @@ fun OrderDetailScreen(isPurchase: Boolean, orderId: Int, onDeleted: () -> Unit =
                                         )
                                         Text(
                                             "Quick sale item", color = Blue, fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1, softWrap = false
+                                        )
+                                        Text(
+                                            "${qty(lineQty)} x ${rs(lineUnit)}",
+                                            color = Grey, fontSize = 13.sp
+                                        )
+                                    }
+                                    Text(rs(lineTotal), fontWeight = FontWeight.Bold, color = Ink)
+                                }
+                            }
+                        }
+                    }
+                    if (serviceItems.isNotEmpty()) {
+                        items(serviceItems.size) { idx ->
+                            val li = serviceItems[idx]
+                            val lineQty = li.d("quantity").takeIf { it > 0 }
+                                ?: li.d("qty").takeIf { it > 0 } ?: 1.0
+                            val lineUnit = li.d("unit_price").takeIf { it > 0 } ?: li.d("price")
+                            val lineTotal = li.d("total_price").takeIf { it > 0 }
+                                ?: li.d("total").takeIf { it > 0 } ?: (lineQty * lineUnit)
+                            AppCard {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            li.s("name") ?: li.s("description") ?: "-",
+                                            fontWeight = FontWeight.SemiBold, color = Ink
+                                        )
+                                        Text(
+                                            "Service", color = Blue, fontSize = 11.sp,
                                             fontWeight = FontWeight.SemiBold,
                                             maxLines = 1, softWrap = false
                                         )
@@ -571,7 +610,9 @@ fun receiptFromSale(o: JSONObject): Receipt = receiptFromInvoiceJson(o)
 @Composable
 fun SaleReturnScreen(sale: JSONObject, onDone: (String) -> Unit, onBack: () -> Unit) {
     val saleId = sale.i("id")
-    val lineItems = sale.arr("items")
+    // Service lines are not returnable stock lines; custom/extra-charge
+    // lines stay (the API refunds them without restocking).
+    val lineItems = sale.arr("items").filter { it.s("line_type") != "service" }
     val returnQty = remember {
         androidx.compose.runtime.mutableStateListOf<Double>().apply {
             repeat(lineItems.size) { add(0.0) }

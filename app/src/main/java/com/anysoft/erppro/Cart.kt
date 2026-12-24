@@ -58,19 +58,30 @@ data class CartItem(
      *  [productName]; sent to checkout as custom_items[], never merged. */
     val isCustom: Boolean = false,
     val customId: Long = 0L,
+    /** POS service line (API 2.8): catalogue service picked in POS or
+     *  quick-added; sent to checkout as service_items[]. No stock cap.
+     *  [serviceId] null = ad-hoc service line (name + price only). */
+    val isService: Boolean = false,
+    val serviceId: Int? = null,
+    val serviceDescription: String? = null,
+    val incomeAccountId: Int? = null,
     /** Available stock cap for this variant (serial count when
      *  serial-tracked). Null = no cap (quick sale / digital / unknown). */
     val stockCap: Double? = null
 ) {
     val key: String
-        get() = if (isCustom) "custom/$customId" else "$productId/${variantId ?: 0}"
+        get() = when {
+            isService -> "service/${serviceId ?: 0}/$customId"
+            isCustom -> "custom/$customId"
+            else -> "$productId/${variantId ?: 0}"
+        }
     val grossTotal: Double get() = qty * unitPrice
     val discountAmount: Double get() = discountAmountFor(grossTotal, discountType, discountValue)
     /** Computed Rs. discount (kept for quotation payloads). */
     val discount: Double get() = discountAmount
     val lineTotal: Double get() = (grossTotal - discountAmount).coerceAtLeast(0.0)
     val displayName: String
-        get() = if (isCustom || variantName.isNullOrBlank() ||
+        get() = if (isCustom || isService || variantName.isNullOrBlank() ||
             variantName.equals("Default", true)
         ) productName
         else "$productName - $variantName"
@@ -108,7 +119,21 @@ fun MutableList<CartItem>.addCartItem(item: CartItem): String? {
         add(item)
         return null
     }
-    val idx = indexOfFirst { !it.isCustom && it.key == item.key }
+    if (item.isService) {
+        // Same catalogue service at the same price merges; a cart-edited
+        // price keeps its own line so the edit is never overwritten.
+        val idx = indexOfFirst {
+            it.isService && it.serviceId != null &&
+                it.serviceId == item.serviceId && it.unitPrice == item.unitPrice
+        }
+        if (idx >= 0) {
+            this[idx] = this[idx].copy(qty = this[idx].qty + item.qty)
+        } else {
+            add(item)
+        }
+        return null
+    }
+    val idx = indexOfFirst { !it.isCustom && !it.isService && it.key == item.key }
     val cap = item.stockCap ?: if (idx >= 0) this[idx].stockCap else null
     if (idx >= 0) {
         val old = this[idx]
@@ -438,3 +463,18 @@ fun ProductSuggestions(
         }
     }
 }
+
+/** Cart line for a pos_services row {id, name, description, price, ...}. */
+fun cartItemFromService(service: JSONObject): CartItem = CartItem(
+    productId = 0,
+    variantId = null,
+    productName = service.s("name") ?: "-",
+    variantName = null,
+    sku = null,
+    qty = 1.0,
+    unitPrice = service.d("price"),
+    isService = true,
+    serviceId = service.i("id").takeIf { it > 0 },
+    serviceDescription = service.s("description"),
+    incomeAccountId = service.i("income_account_id").takeIf { it > 0 }
+)

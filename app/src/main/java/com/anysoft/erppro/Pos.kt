@@ -112,6 +112,13 @@ fun PosScreen() {
     var stage by remember { mutableStateOf(PosStage.PRODUCTS) }
     var products by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var categories by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    // POS services (API 2.8): Products / Services toggle over one cart.
+    var posTab by remember { mutableStateOf("products") }
+    var services by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var servicesLoading by remember { mutableStateOf(false) }
+    var servicesError by remember { mutableStateOf<String?>(null) }
+    var showQuickService by remember { mutableStateOf(false) }
+    var editService by remember { mutableStateOf<JSONObject?>(null) }
     var categoryId by remember { mutableStateOf<Int?>(null) }
     var showOptions by remember { mutableStateOf(false) }
     var cartExpanded by remember { mutableStateOf(true) }
@@ -183,6 +190,9 @@ fun PosScreen() {
     val total = taxableBase + taxAmount + extraChargesTotal
     val paidTotal = payments.filter { it.method != 6 }.sumOf { parseAmount(it.amount) }
     val creditTotal = payments.filter { it.method == 6 }.sumOf { parseAmount(it.amount) }
+    // A bill needs at least one line/charge: product, custom item,
+    // service, or an active extra charge (extra-charge-only bills work).
+    val hasBillContent = cart.isNotEmpty() || activeCharges.isNotEmpty()
     val remaining = (total - paidTotal - creditTotal).coerceAtLeast(0.0)
     val changeDue = (paidTotal - (total - creditTotal)).coerceAtLeast(0.0)
 
@@ -212,9 +222,25 @@ fun PosScreen() {
         }
     }
 
-    LaunchedEffect(search, categoryId) {
+    suspend fun loadServices() {
+        if (services.isEmpty()) servicesLoading = true
+        servicesError = null
+        try {
+            val q = StringBuilder("pos/services")
+            if (search.isNotBlank()) q.append("&search=").append(enc(search.trim()))
+            val data = Api.getRoute(q.toString())
+            services = jsonListOf(data)
+                .ifEmpty { (data as? JSONObject)?.arr("items") ?: emptyList() }
+        } catch (e: Exception) {
+            servicesError = e.message ?: "Failed to load services."
+        } finally {
+            servicesLoading = false
+        }
+    }
+
+    LaunchedEffect(search, categoryId, posTab) {
         delay(350)
-        loadProducts()
+        if (posTab == "services") loadServices() else loadProducts()
     }
     suspend fun refreshHeldCount() {
         try {
@@ -287,6 +313,12 @@ fun PosScreen() {
                 addingId = null
             }
         }
+    }
+
+    fun addService(service: JSONObject) {
+        cart.addCartItem(cartItemFromService(service))
+        cartExpanded = true
+        showMsg("Added ${service.s("name") ?: "service"}", false)
     }
 
     val scanBarcode = rememberBarcodeScanner(
@@ -368,8 +400,8 @@ fun PosScreen() {
 
     fun checkout(confirmedDue: Boolean = false) {
         checkoutError = null
-        if (cart.isEmpty()) {
-            checkoutError = "Cart is empty."
+        if (!hasBillContent) {
+            checkoutError = "Add at least one product, service, custom item or extra charge."
             return
         }
         val activeRows = payments.filter { parseAmount(it.amount) > 0 }
@@ -417,7 +449,7 @@ fun PosScreen() {
             return
         }
         val itemsJson = JSONArray()
-        cart.filter { !it.isCustom }.forEach { item ->
+        cart.filter { !it.isCustom && !it.isService }.forEach { item ->
             val o = JSONObject()
                 .put("product_id", item.productId)
                 .put("qty", item.qty)
@@ -452,6 +484,15 @@ fun PosScreen() {
                     .put("amount", charge.amountValue)
             )
         }
+        val serviceItemsJson = JSONArray()
+        cart.filter { it.isService }.forEach { item ->
+            val o = JSONObject()
+                .put("name", item.productName)
+                .put("qty", item.qty)
+                .put("unit_price", item.unitPrice)
+            if (item.serviceId != null) o.put("service_id", item.serviceId)
+            serviceItemsJson.put(o)
+        }
         val paymentsJson = JSONArray()
         activeRows.forEach { row ->
             val o = JSONObject()
@@ -472,6 +513,7 @@ fun PosScreen() {
             .put("items", itemsJson)
             .put("custom_items", customItemsJson)
             .put("extra_charges", extraChargesJson)
+            .put("service_items", serviceItemsJson)
             .put("discount", orderDisc)
             .put("discount_type", billDiscountType)
             .put("discount_value", parseAmount(orderDiscount))
@@ -516,7 +558,7 @@ fun PosScreen() {
                 if (raw is JSONObject && raw !== resp) {
                     listOf(
                         "store", "customer", "salesman", "items", "payments",
-                        "custom_items", "extra_charges",
+                        "custom_items", "extra_charges", "service_items",
                         "invoice_no", "created_at", "subtotal", "discount",
                         "tax_amount", "grand_total", "paid_amount",
                         "balance_due", "change_amount", "payment_method_name"
@@ -528,6 +570,7 @@ fun PosScreen() {
                 // the success receipt / WhatsApp still show both.
                 if (!resp.has("custom_items")) resp.put("custom_items", customItemsJson)
                 if (!resp.has("extra_charges")) resp.put("extra_charges", extraChargesJson)
+                if (!resp.has("service_items")) resp.put("service_items", serviceItemsJson)
                 success = resp
                 val now = SimpleDateFormat("dd MMM yyyy, h:mm a", Locale.US).format(Date())
                 lastReceipt = receiptFromInvoiceJson(
@@ -589,7 +632,7 @@ fun PosScreen() {
     }
 
     fun holdBill() {
-        if (cart.isEmpty() || holding) return
+        if (!hasBillContent || holding) return
         if (extraCharges.any {
                 (it.description.isNotBlank() || it.amount.isNotBlank()) &&
                     it.amountValue <= 0
@@ -608,7 +651,7 @@ fun PosScreen() {
         scope.launch {
             try {
                 val itemsJson = JSONArray()
-                cart.filter { !it.isCustom }.forEach { item ->
+                cart.filter { !it.isCustom && !it.isService }.forEach { item ->
                     val o = JSONObject()
                         .put("variant_id", item.variantId ?: JSONObject.NULL)
                         .put("qty", item.qty)
@@ -636,10 +679,23 @@ fun PosScreen() {
                             .put("amount", charge.amountValue)
                     )
                 }
+                val serviceItemsJson = JSONArray()
+                cart.filter { it.isService }.forEach { item ->
+                    val o = JSONObject()
+                        .put("name", item.productName)
+                        .put("qty", item.qty)
+                        .put("unit_price", item.unitPrice)
+                    if (item.serviceId != null) o.put("service_id", item.serviceId)
+                    if (item.incomeAccountId != null) {
+                        o.put("income_account_id", item.incomeAccountId)
+                    }
+                    serviceItemsJson.put(o)
+                }
                 val body = JSONObject()
                     .put("items", itemsJson)
                     .put("custom_items", customItemsJson)
                     .put("extra_charges", extraChargesJson)
+                    .put("service_items", serviceItemsJson)
                     .put("discount_type", billDiscountType)
                     .put("discount_value", parseAmount(orderDiscount))
                     .put("apply_tax", applyTax && taxEnabledInConfig)
@@ -712,6 +768,24 @@ fun PosScreen() {
                     unitPrice = li.d("unit_price").takeIf { it > 0 } ?: li.d("price"),
                     isCustom = true,
                     customId = System.nanoTime()
+                )
+            )
+        }
+        draft.arr("service_items").forEach { li ->
+            cart.add(
+                CartItem(
+                    productId = 0,
+                    variantId = null,
+                    productName = li.s("name") ?: li.s("description") ?: "-",
+                    variantName = null,
+                    sku = null,
+                    qty = li.d("qty").takeIf { it > 0 }
+                        ?: li.d("quantity").takeIf { it > 0 } ?: 1.0,
+                    unitPrice = li.d("unit_price").takeIf { it > 0 } ?: li.d("price"),
+                    isService = true,
+                    serviceId = li.i("service_id").takeIf { it > 0 },
+                    serviceDescription = li.s("description"),
+                    incomeAccountId = li.i("income_account_id").takeIf { it > 0 }
                 )
             )
         }
@@ -819,6 +893,33 @@ fun PosScreen() {
             onDismiss = { showQuickAdd = false }
         )
     }
+    if (showQuickService || editService != null) {
+        QuickAddServiceDialog(
+            existing = editService,
+            onSaved = { service, addToCart ->
+                showQuickService = false
+                editService = null
+                if (addToCart) {
+                    cart.addCartItem(cartItemFromService(service))
+                    cartExpanded = true
+                    showMsg("Added ${service.s("name") ?: "service"} (new service)", false)
+                } else {
+                    showMsg("Service saved", false)
+                }
+                scope.launch { loadServices() }
+            },
+            onDeleted = { msg ->
+                showQuickService = false
+                editService = null
+                showMsg(msg, false)
+                scope.launch { loadServices() }
+            },
+            onDismiss = {
+                showQuickService = false
+                editService = null
+            }
+        )
+    }
     if (showHeld) {
         HeldBillsDialog(
             onResume = { draft -> resumeDraft(draft) },
@@ -888,7 +989,7 @@ fun PosScreen() {
                     Spacer(Modifier.width(8.dp))
                     OutlinedButton(
                         onClick = { holdBill() },
-                        enabled = cart.isNotEmpty() && !holding,
+                        enabled = hasBillContent && !holding,
                         shape = RoundedCornerShape(23.dp),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
                         border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.7f)),
@@ -907,7 +1008,11 @@ fun PosScreen() {
                 Spacer(Modifier.height(10.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f)) {
-                        SearchField(search, { search = it }, "Search, SKU, barcode")
+                        SearchField(
+                            search, { search = it },
+                            if (posTab == "services") "Search services"
+                            else "Search, SKU, barcode"
+                        )
                     }
                     Spacer(Modifier.width(8.dp))
                     Button(
@@ -926,12 +1031,67 @@ fun PosScreen() {
                     }
                 }
             }
-            if (categories.isNotEmpty()) {
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
+            // Products / Services toggle (one shared cart below)
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf("products" to "Products", "services" to "Services")
+                    .forEach { (tab, label) ->
+                        val selected = posTab == tab
+                        Box(
+                            Modifier.weight(1f).height(42.dp)
+                                .background(
+                                    if (selected) Blue else Color.White,
+                                    RoundedCornerShape(13.dp)
+                                )
+                                .clickable { posTab = tab }
+                                .padding(horizontal = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (selected) {
+                                    Icon(
+                                        Icons.Filled.Check, contentDescription = null,
+                                        tint = Color.White, modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(Modifier.width(5.dp))
+                                }
+                                Text(
+                                    label,
+                                    color = if (selected) Color.White else Ink,
+                                    fontWeight = FontWeight.Bold, fontSize = 14.sp,
+                                    maxLines = 1, softWrap = false
+                                )
+                            }
+                        }
+                    }
+            }
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (posTab == "services") {
+                    FilterChip(
+                        selected = true,
+                        onClick = { showQuickService = true },
+                        label = {
+                            Text("Quick Add Service", maxLines = 1, softWrap = false)
+                        },
+                        leadingIcon = {
+                            Icon(
+                                Icons.Filled.Add, contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = Blue, selectedLabelColor = Color.White,
+                            selectedLeadingIconColor = Color.White,
+                            containerColor = Color.White
+                        )
+                    )
+                } else {
                     FilterChip(
                         selected = true,
                         onClick = { showQuickAdd = true },
@@ -961,48 +1121,78 @@ fun PosScreen() {
                         FilterChip(
                             selected = categoryId == cat.i("id"),
                             onClick = { categoryId = cat.i("id") },
-                            label = { Text(cat.s("name") ?: "-", maxLines = 1, softWrap = false) },
+                            label = {
+                                Text(cat.s("name") ?: "-", maxLines = 1, softWrap = false)
+                            },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = Blue, selectedLabelColor = Color.White,
                                 containerColor = Color.White
                             )
                         )
                     }
-                    FilterChip(
-                        selected = false,
-                        onClick = { showHeld = true },
-                        label = {
-                            Text(
-                                if (heldCount > 0) "Held bills ($heldCount)" else "Held bills",
-                                maxLines = 1, softWrap = false
-                            )
-                        },
-                        colors = FilterChipDefaults.filterChipColors(containerColor = Color.White)
-                    )
                 }
-            } else {
-                Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-                    TextButton(onClick = { showQuickAdd = true }) {
-                        Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(17.dp))
-                        Spacer(Modifier.width(5.dp))
-                        Text("Quick Add", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
-                    }
-                    TextButton(onClick = { showHeld = true }) {
-                        Icon(Icons.Filled.History, contentDescription = null, modifier = Modifier.size(17.dp))
-                        Spacer(Modifier.width(5.dp))
+                FilterChip(
+                    selected = false,
+                    onClick = { showHeld = true },
+                    label = {
                         Text(
                             if (heldCount > 0) "Held bills ($heldCount)" else "Held bills",
-                            fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false
+                            maxLines = 1, softWrap = false
                         )
-                    }
-                }
+                    },
+                    colors = FilterChipDefaults.filterChipColors(containerColor = Color.White)
+                )
             }
+            Spacer(Modifier.height(6.dp))
             if (message != null) {
                 Box(Modifier.padding(horizontal = 16.dp)) { MessageBanner(message, messageIsError) }
                 Spacer(Modifier.height(6.dp))
             }
-            // Product grid
+            // Product / service grid
             Box(Modifier.weight(1f).padding(horizontal = 16.dp)) {
+              if (posTab == "services") {
+                Refreshable(onRefresh = { loadServices() }) {
+                    when {
+                        servicesLoading && services.isEmpty() -> LoadingBox()
+                        servicesError != null && services.isEmpty() ->
+                            ErrorBox(servicesError!!) { scope.launch { loadServices() } }
+                        services.isEmpty() -> LazyColumn(Modifier.fillMaxSize()) {
+                            item {
+                                Column {
+                                    EmptyBox(
+                                        "No services yet. Quick-add your first " +
+                                            "service and it goes straight into the cart."
+                                    )
+                                    Spacer(Modifier.height(10.dp))
+                                    PrimaryButton(
+                                        "Quick Add Service",
+                                        onClick = { showQuickService = true }
+                                    )
+                                }
+                            }
+                        }
+                        else -> LazyVerticalGrid(
+                            columns = GridCells.Fixed(2),
+                            modifier = Modifier.fillMaxSize(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 10.dp)
+                        ) {
+                            items(services.size) { idx ->
+                                val service = services[idx]
+                                ServiceGridCard(
+                                    service = service,
+                                    inCartQty = cart.filter {
+                                        it.isService && it.serviceId == service.i("id")
+                                    }.sumOf { it.qty },
+                                    onAdd = { addService(service) },
+                                    onEdit = { editService = service }
+                                )
+                            }
+                        }
+                    }
+                }
+              } else {
                 Refreshable(onRefresh = { loadProducts() }) {
                     when {
                         loading && products.isEmpty() -> LoadingBox()
@@ -1072,6 +1262,7 @@ fun PosScreen() {
                         }
                     }
                 }
+              }
             }
             // Cart sheet — always visible (also after hold resume)
             Column(
@@ -1098,7 +1289,15 @@ fun PosScreen() {
                     Text("Cart", fontWeight = FontWeight.ExtraBold, color = Ink, fontSize = 18.sp, maxLines = 1, softWrap = false)
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        "(${qty(cart.sumOf { it.qty })} items)", color = Blue, fontSize = 14.sp,
+                        when {
+                            cart.isNotEmpty() ->
+                                "(${qty(cart.sumOf { it.qty })} items)"
+                            activeCharges.isNotEmpty() ->
+                                "(${activeCharges.size} extra " +
+                                    if (activeCharges.size == 1) "charge)" else "charges)"
+                            else -> "(0 items)"
+                        },
+                        color = Blue, fontSize = 14.sp,
                         maxLines = 1, softWrap = false, modifier = Modifier.weight(1f)
                     )
                     Icon(
@@ -1106,7 +1305,7 @@ fun PosScreen() {
                         contentDescription = if (cartExpanded) "Collapse cart" else "Expand cart",
                         tint = Blue, modifier = Modifier.size(24.dp)
                     )
-                    if (cartExpanded && cart.isNotEmpty()) {
+                    if (cartExpanded && (cart.isNotEmpty() || extraCharges.isNotEmpty())) {
                         TextButton(onClick = { cart.clear(); extraCharges.clear() }) {
                             Text("Clear", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                         }
@@ -1125,7 +1324,8 @@ fun PosScreen() {
                     // totals and Payment button all stay on screen.
                 } else if (cart.isEmpty()) {
                     Text(
-                        "Cart is empty — tap a product, scan a barcode, or use Quick Add.",
+                        "Cart is empty — tap a product or service, scan a barcode, " +
+                            "use Quick Add, or add an extra charge in Options.",
                         color = Grey, fontSize = 13.sp,
                         modifier = Modifier.padding(vertical = 8.dp)
                     )
@@ -1245,7 +1445,7 @@ fun PosScreen() {
                         checkoutError = null
                         stage = PosStage.PAYMENT
                     },
-                    enabled = cart.isNotEmpty(),
+                    enabled = hasBillContent,
                     modifier = Modifier.fillMaxWidth().height(56.dp),
                     shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Green)
@@ -1269,6 +1469,12 @@ fun PosScreen() {
                 Column {
                     KeyValue("Customer", customerName)
                     KeyValue("Items", qty(cart.sumOf { it.qty }))
+                    cart.filter { it.isService }.forEach { item ->
+                        KeyValue(
+                            "${item.productName} x${qty(item.qty)} (Service)",
+                            rs(item.lineTotal)
+                        )
+                    }
                     KeyValue("Subtotal", rs(subtotal))
                     if (itemDiscounts > 0) KeyValue("Item discounts", "-${rs(itemDiscounts)}", Red)
                     if (orderDisc > 0) KeyValue("Bill discount", "-${rs(orderDisc)}", Red)
@@ -1542,7 +1748,7 @@ fun CartLine(
     var capWarning by remember(item.key) { mutableStateOf<String?>(null) }
     fun cappedQty(q: Double): Double {
         val cap = item.stockCap
-        return if (!item.isCustom && cap != null && q > cap) {
+        return if (!item.isCustom && !item.isService && cap != null && q > cap) {
             capWarning = "Only ${qty(cap)} in stock"
             cap
         } else {
@@ -1568,8 +1774,17 @@ fun CartLine(
                         FormField("Description", description, { description = it })
                         Spacer(Modifier.height(10.dp))
                     }
+                    if (item.isService) {
+                        Text(
+                            "Service" + (item.serviceDescription
+                                ?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""),
+                            color = Blue, fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Spacer(Modifier.height(10.dp))
+                    }
                     AmountField("Quantity", qtyText, { qtyText = it })
-                    if (!item.isCustom && item.stockCap != null) {
+                    if (!item.isCustom && !item.isService && item.stockCap != null) {
                         Text(
                             "Only ${qty(item.stockCap)} in stock",
                             color = Grey, fontSize = 12.sp
@@ -1580,7 +1795,7 @@ fun CartLine(
                     }
                     Spacer(Modifier.height(10.dp))
                     AmountField("Unit price (Rs.)", price, { price = it })
-                    if (!item.isCustom) {
+                    if (!item.isCustom && !item.isService) {
                     Spacer(Modifier.height(10.dp))
                     DiscountInput(
                         label = "Item discount",
@@ -1607,7 +1822,7 @@ fun CartLine(
                         editError = "Enter a quantity above 0."
                         return@Button
                     }
-                    if (!item.isCustom && cap != null && newQty > cap) {
+                    if (!item.isCustom && !item.isService && cap != null && newQty > cap) {
                         editError = "Only ${qty(cap)} in stock"
                         qtyText = fmtInput(cap)
                         return@Button
@@ -1621,8 +1836,12 @@ fun CartLine(
                                 description.trim().ifBlank { item.productName }
                             } else item.productName,
                             unitPrice = parseAmount(price),
-                            discountType = if (item.isCustom) "amount" else discType,
-                            discountValue = if (item.isCustom) 0.0 else parseAmount(discValue)
+                            discountType = if (item.isCustom || item.isService) {
+                                "amount"
+                            } else discType,
+                            discountValue = if (item.isCustom || item.isService) {
+                                0.0
+                            } else parseAmount(discValue)
                         )
                     )
                     showEdit = false
@@ -1642,9 +1861,10 @@ fun CartLine(
                 fontSize = 14.sp, lineHeight = 18.sp, maxLines = 2,
                 overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth()
             )
-            if (item.isCustom) {
+            if (item.isCustom || item.isService) {
                 Text(
-                    "Quick sale item", color = Blue, fontSize = 11.sp,
+                    if (item.isService) "Service" else "Quick sale item",
+                    color = Blue, fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false
                 )
             }
@@ -1715,9 +1935,10 @@ fun CartLine(
                         item.displayName, fontWeight = FontWeight.SemiBold, color = Ink,
                         maxLines = 2, overflow = TextOverflow.Ellipsis
                     )
-                    if (item.isCustom) {
+                    if (item.isCustom || item.isService) {
                         Text(
-                            "Quick sale item", color = Blue, fontSize = 11.sp,
+                            if (item.isService) "Service" else "Quick sale item",
+                            color = Blue, fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false
                         )
                     }

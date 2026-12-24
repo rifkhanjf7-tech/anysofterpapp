@@ -5,7 +5,7 @@ Not a WebView wrapper.
 
 - Package: `com.anysoft.erppro`
 - App name: **Anysoft ERP**
-- Version: 1.2 (versionCode 3), minSdk 24
+- Version: 2.4 (versionCode 15), minSdk 24
 
 ## Phase 1 (read-only)
 
@@ -113,6 +113,21 @@ artifact.
 - Checkout and hold/resume send `custom_items[] {description, qty,
   unit_price}` and `extra_charges[] {description, amount}`; sale detail,
   invoice preview/print and the WhatsApp invoice show both.
+
+## v2.4
+
+- **POS services** — Products / Services toggle over one cart. Services
+  grid with search, tap to add, cart lines with qty/price edit and
+  remove, and **Quick Add Service** on the same page (name, price,
+  description, income-account select, optional new income account when
+  the user has `manage_coa`; edit/deactivate/delete from the card).
+- **Bill rules** — a bill needs at least one product, custom item,
+  service or extra charge: service-only, extra-charge-only and
+  custom-only bills can be paid and held. Checkout/hold send
+  `service_items[] {service_id, name, qty, unit_price}`; hold/resume
+  preserves services.
+- Sale detail, invoice preview/print and the WhatsApp invoice show
+  service rows (deduplicated by `line_type`).
 
 ## v2.2
 

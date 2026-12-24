@@ -153,7 +153,11 @@ fun receiptFromInvoiceJson(
     val store = o.optJSONObject("store")
     val customer = o.optJSONObject("customer")
 
-    val items = o.arr("items").map { li ->
+    val items = o.arr("items").filter { li ->
+        // items[] is every printed line; custom/extra/service lines are
+        // appended from their own arrays below (no duplicates).
+        li.s("line_type") !in listOf("custom", "extra_charge", "service")
+    }.map { li ->
         val qty = li.d("quantity").takeIf { it > 0 } ?: li.d("qty")
         val unitPrice = li.d("unit_price").takeIf { it > 0 } ?: li.d("price")
         ReceiptItem(
@@ -181,7 +185,19 @@ fun receiptFromInvoiceJson(
                 .takeIf { it > 0 } ?: (qty * unitPrice)
         )
     }
-    val allItems = (items + customItems).ifEmpty { fallbackItems }
+    // Service lines print as normal item rows after custom items.
+    val serviceItems = o.arr("service_items").map { li ->
+        val qty = li.d("quantity").takeIf { it > 0 } ?: li.d("qty").takeIf { it > 0 } ?: 1.0
+        val unitPrice = li.d("unit_price").takeIf { it > 0 } ?: li.d("price")
+        ReceiptItem(
+            name = li.s("name") ?: li.s("description") ?: "-",
+            qty = qty,
+            unitPrice = unitPrice,
+            total = li.d("total_price").takeIf { it > 0 } ?: li.d("total")
+                .takeIf { it > 0 } ?: (qty * unitPrice)
+        )
+    }
+    val allItems = (items + customItems + serviceItems).ifEmpty { fallbackItems }
     val extraCharges = o.arr("extra_charges").map { li ->
         ReceiptExtraCharge(
             description = li.s("description") ?: li.s("name") ?: "Extra charge",

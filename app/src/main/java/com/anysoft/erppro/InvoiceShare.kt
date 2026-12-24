@@ -95,7 +95,9 @@ private fun storeField(o: JSONObject, vararg keys: String): String? {
 
 fun invoiceDocFromSale(sale: JSONObject): InvoiceDoc {
     val lines = mutableListOf<InvoiceDocLine>()
-    sale.arr("items").forEach { li ->
+    sale.arr("items").filter { li ->
+        li.s("line_type") !in listOf("custom", "extra_charge", "service")
+    }.forEach { li ->
         val q = li.d("quantity").takeIf { it > 0 } ?: li.d("qty").takeIf { it > 0 } ?: 1.0
         val unit = li.d("unit_price")
         val total = li.d("total_price").takeIf { it > 0 } ?: li.d("total")
@@ -122,6 +124,19 @@ fun invoiceDocFromSale(sale: JSONObject): InvoiceDoc {
             InvoiceDocLine(
                 name = li.s("description") ?: li.s("name") ?: "-",
                 qty = q, unitPrice = unit, total = total
+            )
+        )
+    }
+    sale.arr("service_items").forEach { li ->
+        val q = li.d("quantity").takeIf { it > 0 } ?: li.d("qty").takeIf { it > 0 } ?: 1.0
+        val unit = li.d("unit_price").takeIf { it > 0 } ?: li.d("price")
+        val lineTotal = li.d("total_price").takeIf { it > 0 } ?: li.d("total")
+            .takeIf { it > 0 } ?: (q * unit)
+        lines.add(
+            InvoiceDocLine(
+                name = li.s("name") ?: li.s("description") ?: "-",
+                detail = "Service",
+                qty = q, unitPrice = unit, total = lineTotal
             )
         )
     }
