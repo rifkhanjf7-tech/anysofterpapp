@@ -3,7 +3,6 @@
 package com.anysoft.erppro
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,18 +21,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,29 +40,155 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * POS services (API 2.8): catalogue services picked from the POS
- * Services grid, quick-added on the same page, and billed as
- * service_items[] (no stock). Each service credits an income account;
- * the default is "Service Income" (created server-side when the user
- * may manage the chart of accounts).
+ * POS Services = repair jobs (API 2.10, v2.5). NOT a services catalogue:
+ * the tab lists open repair jobs (received / in progress / ready), tap
+ * adds the job balance as a cart line (amount editable in cart), and
+ * Quick Create makes a new job and adds it to the bill. Checkout/hold
+ * send repair_items[] {repair_ticket_id, amount}.
  */
 
-/** One service card in the POS Services grid. Tap = add to cart. */
-@Composable
-fun ServiceGridCard(
-    service: JSONObject,
-    inCartQty: Double,
-    onAdd: () -> Unit,
-    onEdit: () -> Unit
+fun repairJobId(job: JSONObject): Int =
+    job.i("id").takeIf { it > 0 } ?: job.i("repair_ticket_id")
+
+fun repairJobNo(job: JSONObject): String =
+    job.s("job_no") ?: job.s("ticket_no") ?: "JOB-${repairJobId(job)}"
+
+fun repairDevice(job: JSONObject): String =
+    listOfNotNull(job.s("device_brand"), job.s("device_model"))
+        .joinToString(" ").ifBlank { job.s("device") ?: "Device" }
+
+fun repairTotal(job: JSONObject): Double =
+    job.d("total").takeIf { it > 0 }
+        ?: job.d("final_cost").takeIf { it > 0 }
+        ?: job.d("estimated_cost").takeIf { it > 0 }
+        ?: job.d("cost")
+
+fun repairBalance(job: JSONObject): Double =
+    if (job.has("balance")) job.d("balance")
+    else (repairTotal(job) - job.d("advance_paid")).coerceAtLeast(0.0)
+
+fun repairStatusLabel(status: String?): String = when (
+    status?.trim()?.lowercase()?.replace('-', '_')?.replace(' ', '_')
 ) {
-    AppCard(modifier = Modifier.height(152.dp), onClick = onAdd) {
+    "received" -> "Received"
+    "in_progress" -> "In Progress"
+    "ready" -> "Ready"
+    "delivered" -> "Delivered"
+    "completed" -> "Completed"
+    null, "" -> "Received"
+    else -> status.replace('_', ' ').replaceFirstChar { it.uppercase() }
+}
+
+/** Open jobs shown in POS Services (received / in progress / ready). */
+fun isOpenRepairJob(job: JSONObject): Boolean =
+    job.s("status")?.trim()?.lowercase()?.replace('-', '_')?.replace(' ', '_')
+        in listOf(null, "", "received", "in_progress", "ready")
+
+/** Cart line for a repair job: qty 1, unit price = balance to collect. */
+fun cartItemFromRepairJob(job: JSONObject): CartItem {
+    val balance = repairBalance(job)
+    return CartItem(
+        productId = 0,
+        variantId = null,
+        productName = "Repair ${repairJobNo(job)} · ${repairDevice(job)}",
+        variantName = null,
+        sku = null,
+        qty = 1.0,
+        unitPrice = balance,
+        isRepair = true,
+        repairTicketId = repairJobId(job).takeIf { it > 0 },
+        repairJobNo = repairJobNo(job),
+        repairCustomerName = job.s("customer_name"),
+        repairCustomerPhone = job.s("customer_phone"),
+        repairDevice = repairDevice(job),
+        repairProblem = job.s("problem_description") ?: job.s("problem"),
+        repairStatus = job.s("status"),
+        repairTotal = repairTotal(job),
+        repairAdvancePaid = job.d("advance_paid"),
+        repairBalance = balance
+    )
+}
+
+/** Detail lines for invoice preview/print + WhatsApp. */
+fun repairDetailLines(item: CartItem): List<String> = listOfNotNull(
+    item.repairCustomerName?.let {
+        "Customer: $it" + (item.repairCustomerPhone?.let { p -> " · $p" } ?: "")
+    },
+    item.repairProblem?.takeIf { it.isNotBlank() }?.let { "Problem: $it" },
+    item.repairStatus?.let { "Status: ${repairStatusLabel(it)}" },
+    if (item.repairAdvancePaid > 0) {
+        "Advance paid: ${rs(item.repairAdvancePaid)}"
+    } else null
+)
+
+/** Same, from a sale-detail / held-bill repair_items row. */
+fun repairDetailLines(row: JSONObject): List<String> = listOfNotNull(
+    row.s("customer_name")?.let {
+        "Customer: $it" + (row.s("customer_phone")?.let { p -> " · $p" } ?: "")
+    },
+    (row.s("problem_description") ?: row.s("problem"))
+        ?.takeIf { it.isNotBlank() }?.let { "Problem: $it" },
+    row.s("status")?.let { "Status: ${repairStatusLabel(it)}" },
+    if (row.d("advance_paid") > 0) "Advance paid: ${rs(row.d("advance_paid"))}" else null
+)
+
+fun repairLineName(row: JSONObject): String =
+    "Repair ${repairJobNo(row)} · ${repairDevice(row)}"
+
+/** Checkout/hold repair_items payload (API 2.10 contract). */
+fun repairItemsJson(cart: List<CartItem>): JSONArray {
+    val arr = JSONArray()
+    cart.filter { it.isRepair && it.repairTicketId != null }.forEach { item ->
+        arr.put(
+            JSONObject()
+                .put("repair_ticket_id", item.repairTicketId)
+                .put("amount", item.unitPrice)
+        )
+    }
+    return arr
+}
+
+/** Enriched repair rows kept locally so the success invoice shows job
+ *  details even if the checkout response omits repair_items. */
+fun repairItemsDetailJson(cart: List<CartItem>): JSONArray {
+    val arr = JSONArray()
+    cart.filter { it.isRepair }.forEach { item ->
+        arr.put(
+            JSONObject()
+                .put("repair_ticket_id", item.repairTicketId ?: 0)
+                .put("job_no", item.repairJobNo ?: "")
+                .put("customer_name", item.repairCustomerName ?: "")
+                .put("customer_phone", item.repairCustomerPhone ?: "")
+                .put("device_brand", item.repairDevice ?: "")
+                .put("problem_description", item.repairProblem ?: "")
+                .put("status", item.repairStatus ?: "")
+                .put("total", item.repairTotal)
+                .put("advance_paid", item.repairAdvancePaid)
+                .put("balance", item.repairBalance)
+                .put("amount", item.unitPrice)
+        )
+    }
+    return arr
+}
+
+/** One repair job card in POS Services. Tap = add balance to cart. */
+@Composable
+fun RepairJobCard(
+    job: JSONObject,
+    inCart: Boolean,
+    onAdd: () -> Unit
+) {
+    val balance = repairBalance(job)
+    AppCard(onClick = onAdd) {
         Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
@@ -80,47 +202,78 @@ fun ServiceGridCard(
                 }
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    if (inCartQty > 0) "Cart ${qty(inCartQty)}" else "Service",
-                    color = Blue, fontSize = 10.sp, fontWeight = FontWeight.SemiBold,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    repairJobNo(job), fontWeight = FontWeight.ExtraBold,
+                    color = Ink, fontSize = 14.sp, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
-                IconButton(onClick = onEdit, modifier = Modifier.size(30.dp)) {
-                    Icon(
-                        Icons.Filled.Edit, contentDescription = "Edit service",
-                        tint = Grey, modifier = Modifier.size(16.dp)
-                    )
+                val status = repairStatusLabel(job.s("status"))
+                val (bg, fg) = when (status) {
+                    "Ready" -> GreenLight to Green
+                    "In Progress" -> AmberLight to Amber
+                    else -> BlueLight to Blue
                 }
+                Badge(status, bg, fg)
             }
             Spacer(Modifier.height(6.dp))
             Text(
-                service.s("name") ?: "-",
-                fontWeight = FontWeight.SemiBold, color = Ink,
-                maxLines = 2, overflow = TextOverflow.Ellipsis,
-                fontSize = 13.sp, lineHeight = 16.sp,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 32.dp)
+                listOfNotNull(job.s("customer_name"), job.s("customer_phone"))
+                    .joinToString("  •  ").ifBlank { "Customer" },
+                color = Grey, fontSize = 12.sp, maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
-            service.s("description")?.takeIf { it.isNotBlank() }?.let { desc ->
-                Text(
-                    desc, color = Grey, fontSize = 11.sp,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis
-                )
-            }
-            Spacer(Modifier.height(4.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    rs(service.d("price")), fontWeight = FontWeight.ExtraBold,
-                    color = Blue, fontSize = 15.sp, maxLines = 1, softWrap = false,
-                    modifier = Modifier.weight(1f)
-                )
-                Box(
-                    Modifier.size(26.dp).background(Blue, RoundedCornerShape(8.dp)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        Icons.Filled.Add, contentDescription = "Add service",
-                        tint = Color.White, modifier = Modifier.size(16.dp)
+            Text(
+                repairDevice(job), fontWeight = FontWeight.SemiBold,
+                color = Ink, fontSize = 14.sp, maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            (job.s("problem_description") ?: job.s("problem"))
+                ?.takeIf { it.isNotBlank() }?.let { problem ->
+                    Text(
+                        problem, color = Grey, fontSize = 12.sp,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        lineHeight = 15.sp
                     )
+                }
+            Spacer(Modifier.height(6.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "Total ${rs(repairTotal(job))}" +
+                            if (job.d("advance_paid") > 0) {
+                                "  •  Advance ${rs(job.d("advance_paid"))}"
+                            } else "",
+                        color = Grey, fontSize = 11.sp, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        "Balance ${rs(balance)}",
+                        fontWeight = FontWeight.ExtraBold,
+                        color = if (balance > 0) Blue else Green,
+                        fontSize = 15.sp, maxLines = 1, softWrap = false
+                    )
+                }
+                when {
+                    inCart -> Badge("In cart", GreenLight, Green)
+                    balance <= 0 -> Badge("Paid", GreenLight, Green)
+                    else -> Button(
+                        onClick = onAdd,
+                        shape = RoundedCornerShape(11.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Blue),
+                        contentPadding = androidx.compose.foundation.layout
+                            .PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                        modifier = Modifier.height(38.dp)
+                    ) {
+                        Icon(
+                            Icons.Filled.Add, contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(3.dp))
+                        Text(
+                            "Add", fontWeight = FontWeight.Bold, fontSize = 13.sp,
+                            maxLines = 1, softWrap = false
+                        )
+                    }
                 }
             }
         }
@@ -128,163 +281,78 @@ fun ServiceGridCard(
 }
 
 @Composable
-fun QuickAddServiceDialog(
-    existing: JSONObject?,
-    onSaved: (JSONObject, Boolean) -> Unit,
-    onDeleted: (String) -> Unit,
+fun QuickCreateRepairDialog(
+    onCreated: (JSONObject) -> Unit,
     onDismiss: () -> Unit
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = {
-            Text(
-                if (existing == null) "Quick Add Service" else "Edit Service",
-                fontWeight = FontWeight.Bold
-            )
-        },
-        text = { QuickAddServiceContent(existing, onSaved, onDeleted, onDismiss) },
+        title = { Text("Quick Create Repair Job", fontWeight = FontWeight.Bold) },
+        text = { QuickCreateRepairContent(onCreated, onDismiss) },
         confirmButton = {},
         dismissButton = {}
     )
 }
 
 /**
- * Quick-add / edit service form, split out so screenshot tests can
- * render it without the AlertDialog window.
- * onSaved(service, addToCart): create mode adds the new service to the
- * cart; edit mode just refreshes the grid.
+ * Quick-create repair job form (dialog content, also rendered directly
+ * in screenshot tests). Creates the job, then the caller adds its
+ * balance to the bill.
  */
 @Composable
-fun QuickAddServiceContent(
-    existing: JSONObject?,
-    onSaved: (JSONObject, Boolean) -> Unit,
-    onDeleted: (String) -> Unit,
+fun QuickCreateRepairContent(
+    onCreated: (JSONObject) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var name by remember { mutableStateOf(existing?.s("name") ?: "") }
-    var price by remember {
-        mutableStateOf(existing?.let { fmtInput(it.d("price")) } ?: "")
-    }
-    var description by remember { mutableStateOf(existing?.s("description") ?: "") }
-    var isActive by remember { mutableStateOf(existing?.b("is_active") ?: true) }
-    var accounts by remember { mutableStateOf<List<Pair<Int, String>>>(emptyList()) }
-    var accountId by remember {
-        mutableStateOf(existing?.i("income_account_id")?.takeIf { it > 0 })
-    }
-    var showNewAccount by remember { mutableStateOf(false) }
-    var newAccountName by remember { mutableStateOf("") }
-    var newAccountCode by remember { mutableStateOf("") }
+    var customerName by remember { mutableStateOf("") }
+    var customerPhone by remember { mutableStateOf("") }
+    var brand by remember { mutableStateOf("") }
+    var model by remember { mutableStateOf("") }
+    var problem by remember { mutableStateOf("") }
+    var cost by remember { mutableStateOf("") }
+    var advance by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
-    var confirmDelete by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    // Creating an income account needs manage_coa (admin passes hasPerm).
-    val canCreateAccount = hasPerm("manage_coa")
-
-    LaunchedEffect(Unit) {
-        accounts = try {
-            jsonListOf(Api.getRoute("pos/income-accounts")).mapNotNull { a ->
-                val id = a.i("id")
-                if (id <= 0) null
-                else id to listOfNotNull(
-                    a.s("account_code"),
-                    a.s("account_name") ?: a.s("name")
-                ).joinToString(" · ")
-            }
-        } catch (e: Exception) {
-            emptyList() // older server: default account only
-        }
-    }
+    val balance = (parseAmount(cost) - parseAmount(advance)).coerceAtLeast(0.0)
 
     fun save() {
-        if (name.isBlank()) {
-            error = "Enter the service name."
-            return
-        }
-        if (price.isBlank()) {
-            error = "Enter the service price."
-            return
-        }
-        if (parseAmount(price) < 0) {
-            error = "Service price cannot be below Rs. 0."
-            return
-        }
-        if (showNewAccount && newAccountName.isBlank()) {
-            error = "Enter the new income account name, or turn that option off."
-            return
-        }
-        saving = true
-        error = null
-        scope.launch {
-            try {
-                val body = JSONObject()
-                    .put("name", name.trim())
-                    .put("price", parseAmount(price))
-                    .put("description", description.trim())
-                    .put("is_active", isActive)
-                if (showNewAccount && newAccountName.isNotBlank()) {
-                    body.put(
-                        "new_income_account", JSONObject()
-                            .put("name", newAccountName.trim())
-                            .put("code", newAccountCode.trim())
-                    )
-                } else if (accountId != null) {
-                    body.put("income_account_id", accountId)
-                } else if (existing != null) {
-                    body.put("income_account_id", JSONObject.NULL)
-                }
-                val saved = if (existing == null) {
-                    Api.postRoute("pos/services/quick", body)
-                } else {
-                    Api.putRoute("pos/services/${existing.i("id")}", body)
-                }
-                val service = objOf(saved, "service")
-                if (service.i("id") <= 0) {
-                    error = "Service saved, but the server did not return its ID. " +
-                        "Pick it from the Services grid."
-                    return@launch
-                }
-                onSaved(service, existing == null)
-            } catch (e: Exception) {
-                error = e.message ?: "Could not save the service."
-            } finally {
-                saving = false
-            }
-        }
-    }
-
-    if (confirmDelete && existing != null) {
-        ConfirmDialog(
-            title = "Delete service?",
-            message = "Delete \"${existing.s("name") ?: "this service"}\"? " +
-                "A service that was already sold is deactivated instead, " +
-                "so old invoices keep their history.",
-            confirmLabel = "Delete",
-            busy = saving,
-            onConfirm = {
+        when {
+            customerName.isBlank() -> error = "Enter the customer name."
+            problem.isBlank() -> error = "Enter the problem description."
+            parseAmount(cost) <= 0 -> error = "Enter the repair cost."
+            parseAmount(advance) < 0 -> error = "Advance cannot be below Rs. 0."
+            parseAmount(advance) > parseAmount(cost) ->
+                error = "Advance cannot be more than the cost."
+            else -> {
                 saving = true
+                error = null
                 scope.launch {
                     try {
-                        val resp = objOf(
-                            Api.deleteRoute("pos/services/${existing.i("id")}")
-                        )
-                        onDeleted(
-                            if (resp.b("deactivated")) {
-                                "Service deactivated (already sold before)"
-                            } else {
-                                "Service deleted"
-                            }
-                        )
+                        val body = JSONObject()
+                            .put("customer_name", customerName.trim())
+                            .put("customer_phone", customerPhone.trim())
+                            .put("device_brand", brand.trim())
+                            .put("device_model", model.trim())
+                            .put("problem_description", problem.trim())
+                            .put("cost", parseAmount(cost))
+                            .put("advance_paid", parseAmount(advance))
+                        val resp = Api.postRoute("pos/repair-jobs", body)
+                        val job = objOf(resp, "job", "repair_job", "ticket")
+                        if (repairJobId(job) <= 0) {
+                            error = "Job created, but the server did not return " +
+                                "its ID. Find it in the Services list."
+                        } else {
+                            onCreated(job)
+                        }
                     } catch (e: Exception) {
-                        error = e.message ?: "Could not delete the service."
-                        confirmDelete = false
+                        error = e.message ?: "Could not create the repair job."
                     } finally {
                         saving = false
                     }
                 }
-            },
-            onDismiss = { confirmDelete = false }
-        )
+            }
+        }
     }
 
     Column(
@@ -292,90 +360,72 @@ fun QuickAddServiceContent(
             .verticalScroll(rememberScrollState())
     ) {
         Text(
-            if (existing == null) {
-                "Creates the service and adds it to this cart."
-            } else {
-                "Changes apply to the Services grid. Cart lines already " +
-                    "added keep their price."
-            },
+            "Creates the repair job and adds its balance to this bill.",
             color = Grey, fontSize = 12.sp
         )
         Spacer(Modifier.height(10.dp))
-        FormField(
-            "Service name *", name, { name = it },
-            modifier = Modifier.testTag("service-name")
-        )
-        Spacer(Modifier.height(10.dp))
-        AmountField(
-            "Price (Rs.) *", price, { price = it },
-            modifier = Modifier.testTag("service-price")
-        )
-        Spacer(Modifier.height(10.dp))
-        FormField(
-            "Description (optional)", description, { description = it },
-            modifier = Modifier.testTag("service-description")
-        )
-        Spacer(Modifier.height(10.dp))
-        Text(
-            "Income account", color = Grey, fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold
-        )
-        Spacer(Modifier.height(6.dp))
-        if (accounts.isNotEmpty() && !showNewAccount) {
-            IdDropdown(
-                "Income account", accounts, accountId,
-                onSelect = { accountId = it },
-                allowNone = true, noneLabel = "Service Income (default)"
-            )
-        } else if (!showNewAccount) {
-            Text(
-                "Service Income (default)", color = Ink, fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-        }
-        if (canCreateAccount) {
-            Spacer(Modifier.height(8.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        "Create new income account",
-                        fontWeight = FontWeight.SemiBold, color = Ink, fontSize = 14.sp
-                    )
-                    Text(
-                        "For example: Repair Income",
-                        color = Grey, fontSize = 12.sp
-                    )
-                }
-                Switch(checked = showNewAccount, onCheckedChange = { showNewAccount = it })
-            }
-            if (showNewAccount) {
-                Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Box(Modifier.weight(1.2f)) {
                 FormField(
-                    "New account name *", newAccountName, { newAccountName = it },
-                    modifier = Modifier.testTag("service-new-account-name")
+                    "Customer name *", customerName, { customerName = it },
+                    modifier = Modifier.testTag("repair-customer")
                 )
-                Spacer(Modifier.height(10.dp))
+            }
+            Box(Modifier.weight(1f)) {
                 FormField(
-                    "Account code (optional)", newAccountCode,
-                    { newAccountCode = it },
-                    modifier = Modifier.testTag("service-new-account-code")
+                    "Phone", customerPhone, { customerPhone = it },
+                    keyboardType = KeyboardType.Phone,
+                    modifier = Modifier.testTag("repair-phone")
                 )
             }
         }
-        if (existing != null) {
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Box(Modifier.weight(1f)) {
+                FormField(
+                    "Device brand", brand, { brand = it },
+                    modifier = Modifier.testTag("repair-brand")
+                )
+            }
+            Box(Modifier.weight(1f)) {
+                FormField(
+                    "Device model", model, { model = it },
+                    modifier = Modifier.testTag("repair-model")
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        FormField(
+            "Problem *", problem, { problem = it },
+            modifier = Modifier.testTag("repair-problem")
+        )
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Box(Modifier.weight(1f)) {
+                AmountField(
+                    "Cost (Rs.) *", cost, { cost = it },
+                    modifier = Modifier.testTag("repair-cost")
+                )
+            }
+            Box(Modifier.weight(1f)) {
+                AmountField(
+                    "Advance paid (Rs.)", advance, { advance = it },
+                    modifier = Modifier.testTag("repair-advance")
+                )
+            }
+        }
+        if (parseAmount(cost) > 0) {
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        "Active", fontWeight = FontWeight.SemiBold,
-                        color = Ink, fontSize = 14.sp
-                    )
-                    Text(
-                        "Inactive services hide from the POS grid",
-                        color = Grey, fontSize = 12.sp
-                    )
-                }
-                Switch(checked = isActive, onCheckedChange = { isActive = it })
+                Icon(
+                    Icons.Filled.Check, contentDescription = null,
+                    tint = Green, modifier = Modifier.size(16.dp)
+                )
+                Spacer(Modifier.width(5.dp))
+                Text(
+                    "Balance to bill: ${rs(balance)}",
+                    color = Green, fontSize = 13.sp, fontWeight = FontWeight.Bold
+                )
             }
         }
         if (error != null) {
@@ -384,27 +434,14 @@ fun QuickAddServiceContent(
         }
         Spacer(Modifier.height(14.dp))
         PrimaryButton(
-            if (existing == null) "Save service & add to cart" else "Save service",
+            "Create job & add to bill",
             onClick = { save() },
             loading = saving
         )
         Row(
             Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            horizontalArrangement = Arrangement.End
         ) {
-            if (existing != null) {
-                TextButton(onClick = { confirmDelete = true }, enabled = !saving) {
-                    Icon(
-                        Icons.Filled.Delete, contentDescription = null,
-                        tint = Red, modifier = Modifier.size(17.dp)
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Text("Delete", color = Red, fontWeight = FontWeight.Bold)
-                }
-            } else {
-                Spacer(Modifier.width(1.dp))
-            }
             TextButton(onClick = onDismiss, enabled = !saving) {
                 Text("Cancel")
             }

@@ -109,11 +109,14 @@ fun invoiceWhatsAppText(sale: JSONObject): String {
     val customer = sale.optJSONObject("customer")?.s("name") ?: sale.s("customer_name")
     if (!customer.isNullOrBlank()) sb.append("Customer: $customer\n")
     val items = sale.arr("items").filter { li ->
-        li.s("line_type") !in listOf("custom", "extra_charge", "service")
+        li.s("line_type") !in listOf("custom", "extra_charge", "service", "repair")
     }
     val customItems = sale.arr("custom_items")
     val serviceItems = sale.arr("service_items")
-    if (items.isNotEmpty() || customItems.isNotEmpty() || serviceItems.isNotEmpty()) {
+    val repairItems = sale.arr("repair_items")
+    if (items.isNotEmpty() || customItems.isNotEmpty() ||
+        serviceItems.isNotEmpty() || repairItems.isNotEmpty()
+    ) {
         sb.append("------------------------\n")
         items.forEach { li ->
             val q = li.d("quantity").takeIf { it > 0 } ?: li.d("qty")
@@ -135,6 +138,12 @@ fun invoiceWhatsAppText(sale: JSONObject): String {
             val total = li.d("total_price").takeIf { it > 0 } ?: li.d("total")
                 .takeIf { it > 0 } ?: (q * unit)
             sb.append("• ${li.s("name") ?: li.s("description") ?: "-"} (Service) x${qty(q)} @ ${rs(unit)} = ${rs(total)}\n")
+        }
+        repairItems.forEach { li ->
+            val amount = li.d("amount").takeIf { it > 0 }
+                ?: li.d("total_price").takeIf { it > 0 } ?: li.d("unit_price")
+            sb.append("• ${repairLineName(li)} = ${rs(amount)}\n")
+            repairDetailLines(li).forEach { sb.append("  $it\n") }
         }
         sb.append("------------------------\n")
     }

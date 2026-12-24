@@ -403,17 +403,18 @@ fun OrderDetailScreen(isPurchase: Boolean, orderId: Int, onDeleted: () -> Unit =
                         }
                     }
                     val lineItems = o.arr("items").filter { li ->
-                        li.s("line_type") !in listOf("custom", "extra_charge", "service")
+                        li.s("line_type") !in listOf("custom", "extra_charge", "service", "repair")
                     }
                     val customItems = if (isPurchase) emptyList() else o.arr("custom_items")
                     val serviceItems = if (isPurchase) emptyList() else o.arr("service_items")
+                    val repairItems = if (isPurchase) emptyList() else o.arr("repair_items")
                     item {
                         SectionTitle(
-                            "Items (${lineItems.size + customItems.size + serviceItems.size})"
+                            "Items (${lineItems.size + customItems.size + serviceItems.size + repairItems.size})"
                         )
                     }
                     if (lineItems.isEmpty() && customItems.isEmpty() &&
-                        serviceItems.isEmpty()
+                        serviceItems.isEmpty() && repairItems.isEmpty()
                     ) {
                         item { AppCard { EmptyBox("No rows") } }
                     } else {
@@ -526,6 +527,48 @@ fun OrderDetailScreen(isPurchase: Boolean, orderId: Int, onDeleted: () -> Unit =
                                         )
                                     }
                                     Text(rs(lineTotal), fontWeight = FontWeight.Bold, color = Ink)
+                                }
+                            }
+                        }
+                    }
+                    if (repairItems.isNotEmpty()) {
+                        items(repairItems.size) { idx ->
+                            val li = repairItems[idx]
+                            val amount = li.d("amount").takeIf { it > 0 }
+                                ?: li.d("total_price").takeIf { it > 0 }
+                                ?: li.d("unit_price")
+                            AppCard {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            repairLineName(li),
+                                            fontWeight = FontWeight.SemiBold, color = Ink
+                                        )
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Badge(
+                                                "Repair · " +
+                                                    repairStatusLabel(li.s("status")),
+                                                BlueLight, Blue
+                                            )
+                                        }
+                                        repairDetailLines(li).forEach { line ->
+                                            Text(line, color = Grey, fontSize = 12.sp)
+                                        }
+                                        if (repairTotal(li) > 0) {
+                                            Text(
+                                                "Job total ${rs(repairTotal(li))}" +
+                                                    if (li.d("advance_paid") > 0) {
+                                                        "  •  Advance " +
+                                                            rs(li.d("advance_paid"))
+                                                    } else "",
+                                                color = Grey, fontSize = 12.sp
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        rs(amount), fontWeight = FontWeight.Bold,
+                                        color = Ink, maxLines = 1, softWrap = false
+                                    )
                                 }
                             }
                         }

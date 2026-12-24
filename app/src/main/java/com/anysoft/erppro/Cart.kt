@@ -58,9 +58,9 @@ data class CartItem(
      *  [productName]; sent to checkout as custom_items[], never merged. */
     val isCustom: Boolean = false,
     val customId: Long = 0L,
-    /** POS service line (API 2.8): catalogue service picked in POS or
-     *  quick-added; sent to checkout as service_items[]. No stock cap.
-     *  [serviceId] null = ad-hoc service line (name + price only). */
+    /** Legacy POS service line (API 2.8 catalogue, removed in v2.5 —
+     *  Services is repair jobs now). Kept so old held bills with
+     *  service_items[] still resume and check out. */
     val isService: Boolean = false,
     val serviceId: Int? = null,
     val serviceDescription: String? = null,
@@ -74,10 +74,25 @@ data class CartItem(
     /** Explicit batch allocations; qty always equals their sum. */
     val batchAllocations: List<BatchAllocation> = emptyList(),
     /** Batch snapshot from pos/batches, for FIFO reallocation + caps. */
-    val batchOptions: List<BatchOption> = emptyList()
+    val batchOptions: List<BatchOption> = emptyList(),
+    /** POS repair job line (API 2.10): qty 1, unitPrice = amount to
+     *  collect (job balance by default, editable up to the balance);
+     *  sent to checkout/hold as repair_items[]. One line per job. */
+    val isRepair: Boolean = false,
+    val repairTicketId: Int? = null,
+    val repairJobNo: String? = null,
+    val repairCustomerName: String? = null,
+    val repairCustomerPhone: String? = null,
+    val repairDevice: String? = null,
+    val repairProblem: String? = null,
+    val repairStatus: String? = null,
+    val repairTotal: Double = 0.0,
+    val repairAdvancePaid: Double = 0.0,
+    val repairBalance: Double = 0.0
 ) {
     val key: String
         get() = when {
+            isRepair -> "repair/${repairTicketId ?: 0}"
             isService -> "service/${serviceId ?: 0}/$customId"
             isCustom -> "custom/$customId"
             // Separate cart line per variant+batch; the FIFO line is its
@@ -114,7 +129,7 @@ data class CartItem(
     val discount: Double get() = discountAmount
     val lineTotal: Double get() = (grossTotal - discountAmount).coerceAtLeast(0.0)
     val displayName: String
-        get() = if (isCustom || isService || variantName.isNullOrBlank() ||
+        get() = if (isCustom || isService || isRepair || variantName.isNullOrBlank() ||
             variantName.equals("Default", true)
         ) productName
         else "$productName - $variantName"
@@ -152,8 +167,17 @@ fun MutableList<CartItem>.addCartItem(item: CartItem): String? {
         add(item)
         return null
     }
+    if (item.isRepair) {
+        // One line per repair job; never duplicate the same job.
+        if (any { it.isRepair && it.repairTicketId == item.repairTicketId }) {
+            return "Repair job ${item.repairJobNo ?: ""} is already in the cart"
+        }
+        add(item)
+        return null
+    }
     if (item.isService) {
-        // Same catalogue service at the same price merges; a cart-edited
+        // Legacy service line (old held bills): same service at the
+        // same price merges; a cart-edited
         // price keeps its own line so the edit is never overwritten.
         val idx = indexOfFirst {
             it.isService && it.serviceId != null &&
@@ -166,7 +190,7 @@ fun MutableList<CartItem>.addCartItem(item: CartItem): String? {
         }
         return null
     }
-    val idx = indexOfFirst { !it.isCustom && !it.isService && it.key == item.key }
+    val idx = indexOfFirst { !it.isCustom && !it.isService && !it.isRepair && it.key == item.key }
     // Cap = batch remaining (FIFO: all batches minus specific lines;
     // chosen batch: that batch) and the variant stock/serial cap shared
     // across every line of this variant. See effectiveCartCap.
@@ -521,18 +545,3 @@ fun ProductSuggestions(
         }
     }
 }
-
-/** Cart line for a pos_services row {id, name, description, price, ...}. */
-fun cartItemFromService(service: JSONObject): CartItem = CartItem(
-    productId = 0,
-    variantId = null,
-    productName = service.s("name") ?: "-",
-    variantName = null,
-    sku = null,
-    qty = 1.0,
-    unitPrice = service.d("price"),
-    isService = true,
-    serviceId = service.i("id").takeIf { it > 0 },
-    serviceDescription = service.s("description"),
-    incomeAccountId = service.i("income_account_id").takeIf { it > 0 }
-)

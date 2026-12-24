@@ -127,13 +127,13 @@ fun PosScreen() {
     var stage by remember { mutableStateOf(PosStage.PRODUCTS) }
     var products by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var categories by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
-    // POS services (API 2.8): Products / Services toggle over one cart.
+    // POS Services = repair jobs (API 2.10): Products / Services toggle
+    // over one cart. Services lists open repair jobs, not a catalogue.
     var posTab by remember { mutableStateOf("products") }
-    var services by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
-    var servicesLoading by remember { mutableStateOf(false) }
-    var servicesError by remember { mutableStateOf<String?>(null) }
-    var showQuickService by remember { mutableStateOf(false) }
-    var editService by remember { mutableStateOf<JSONObject?>(null) }
+    var repairJobs by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var repairLoading by remember { mutableStateOf(false) }
+    var repairError by remember { mutableStateOf<String?>(null) }
+    var showQuickRepair by remember { mutableStateOf(false) }
     var categoryId by remember { mutableStateOf<Int?>(null) }
     var showOptions by remember { mutableStateOf(false) }
     var cartExpanded by remember { mutableStateOf(true) }
@@ -240,25 +240,26 @@ fun PosScreen() {
         }
     }
 
-    suspend fun loadServices() {
-        if (services.isEmpty()) servicesLoading = true
-        servicesError = null
+    suspend fun loadRepairJobs() {
+        if (repairJobs.isEmpty()) repairLoading = true
+        repairError = null
         try {
-            val q = StringBuilder("pos/services")
+            val q = StringBuilder("pos/repair-jobs")
             if (search.isNotBlank()) q.append("&search=").append(enc(search.trim()))
             val data = Api.getRoute(q.toString())
-            services = jsonListOf(data)
-                .ifEmpty { (data as? JSONObject)?.arr("items") ?: emptyList() }
+            val rows = (data as? JSONObject)?.arr("jobs")
+                ?.ifEmpty { jsonListOf(data) } ?: jsonListOf(data)
+            repairJobs = rows.filter { isOpenRepairJob(it) }
         } catch (e: Exception) {
-            servicesError = e.message ?: "Failed to load services."
+            repairError = e.message ?: "Failed to load repair jobs."
         } finally {
-            servicesLoading = false
+            repairLoading = false
         }
     }
 
     LaunchedEffect(search, categoryId, posTab) {
         delay(350)
-        if (posTab == "services") loadServices() else loadProducts()
+        if (posTab == "services") loadRepairJobs() else loadProducts()
     }
     suspend fun refreshHeldCount() {
         try {
@@ -504,10 +505,28 @@ fun PosScreen() {
         }
     }
 
-    fun addService(service: JSONObject) {
-        cart.addCartItem(cartItemFromService(service))
-        cartExpanded = true
-        showMsg("Added ${service.s("name") ?: "service"}", false)
+    /** Tap a repair job: add its balance as one cart line (editable
+     *  amount in cart, never duplicated). */
+    fun addRepairJob(job: JSONObject) {
+        val item = cartItemFromRepairJob(job)
+        when {
+            cart.any { it.isRepair && it.repairTicketId == item.repairTicketId } ->
+                showMsg("Repair job ${item.repairJobNo} is already in the cart", true)
+            item.unitPrice <= 0 ->
+                showMsg(
+                    "Repair job ${item.repairJobNo} has no balance to collect",
+                    true
+                )
+            else -> {
+                val msg = cart.addCartItem(item)
+                cartExpanded = true
+                if (msg != null) showMsg(msg, true)
+                else showMsg(
+                    "Added repair ${item.repairJobNo} · balance ${rs(item.unitPrice)}",
+                    false
+                )
+            }
+        }
     }
 
     val scanBarcode = rememberBarcodeScanner(
@@ -628,7 +647,7 @@ fun PosScreen() {
             return
         }
         val itemsJson = JSONArray()
-        cart.filter { !it.isCustom && !it.isService }.forEach { item ->
+        cart.filter { !it.isCustom && !it.isService && !it.isRepair }.forEach { item ->
             val o = JSONObject()
                 .put("product_id", item.productId)
                 .put("qty", item.qty)
@@ -694,6 +713,7 @@ fun PosScreen() {
             .put("custom_items", customItemsJson)
             .put("extra_charges", extraChargesJson)
             .put("service_items", serviceItemsJson)
+            .put("repair_items", repairItemsJson(cart))
             .put("discount", orderDisc)
             .put("discount_type", billDiscountType)
             .put("discount_value", parseAmount(orderDiscount))
@@ -739,6 +759,7 @@ fun PosScreen() {
                     listOf(
                         "store", "customer", "salesman", "items", "payments",
                         "custom_items", "extra_charges", "service_items",
+                        "repair_items",
                         "invoice_no", "created_at", "subtotal", "discount",
                         "tax_amount", "grand_total", "paid_amount",
                         "balance_due", "change_amount", "payment_method_name"
@@ -751,6 +772,11 @@ fun PosScreen() {
                 if (!resp.has("custom_items")) resp.put("custom_items", customItemsJson)
                 if (!resp.has("extra_charges")) resp.put("extra_charges", extraChargesJson)
                 if (!resp.has("service_items")) resp.put("service_items", serviceItemsJson)
+                if (!resp.has("repair_items") ||
+                    resp.arr("repair_items").isEmpty()
+                ) {
+                    resp.put("repair_items", repairItemsDetailJson(cartSnapshot))
+                }
                 success = resp
                 val now = SimpleDateFormat("dd MMM yyyy, h:mm a", Locale.US).format(Date())
                 lastReceipt = receiptFromInvoiceJson(
@@ -763,7 +789,10 @@ fun PosScreen() {
                             total = it.lineTotal,
                             variantName = it.variantName,
                             sku = it.sku,
-                            batchText = batchTextOf(it.batchAllocations, it.qty)
+                            batchText = batchTextOf(it.batchAllocations, it.qty),
+                            detailLines = if (it.isRepair) {
+                                repairDetailLines(it)
+                            } else emptyList()
                         )
                     },
                     fallbackCustomerName = customerSnapshot,
@@ -832,7 +861,7 @@ fun PosScreen() {
         scope.launch {
             try {
                 val itemsJson = JSONArray()
-                cart.filter { !it.isCustom && !it.isService }.forEach { item ->
+                cart.filter { !it.isCustom && !it.isService && !it.isRepair }.forEach { item ->
                     val o = JSONObject()
                         .put("variant_id", item.variantId ?: JSONObject.NULL)
                         .put("qty", item.qty)
@@ -878,6 +907,7 @@ fun PosScreen() {
                     .put("custom_items", customItemsJson)
                     .put("extra_charges", extraChargesJson)
                     .put("service_items", serviceItemsJson)
+                    .put("repair_items", repairItemsJson(cart))
                     .put("discount_type", billDiscountType)
                     .put("discount_value", parseAmount(orderDiscount))
                     .put("apply_tax", applyTax && taxEnabledInConfig)
@@ -1006,6 +1036,19 @@ fun PosScreen() {
                 )
             )
         }
+        draft.arr("repair_items").forEach { li ->
+            val job = JSONObject(li.toString())
+            if (repairJobId(job) <= 0) return@forEach
+            val base = cartItemFromRepairJob(job)
+            val amount = li.d("amount").takeIf { it > 0 }
+                ?: li.d("unit_price").takeIf { it > 0 } ?: base.unitPrice
+            if (cart.none {
+                    it.isRepair && it.repairTicketId == base.repairTicketId
+                }
+            ) {
+                cart.add(base.copy(unitPrice = amount))
+            }
+        }
         extraCharges.clear()
         draft.arr("extra_charges").forEach { li ->
             extraCharges.add(
@@ -1115,31 +1158,14 @@ fun PosScreen() {
             onDismiss = { showQuickAdd = false }
         )
     }
-    if (showQuickService || editService != null) {
-        QuickAddServiceDialog(
-            existing = editService,
-            onSaved = { service, addToCart ->
-                showQuickService = false
-                editService = null
-                if (addToCart) {
-                    cart.addCartItem(cartItemFromService(service))
-                    cartExpanded = true
-                    showMsg("Added ${service.s("name") ?: "service"} (new service)", false)
-                } else {
-                    showMsg("Service saved", false)
-                }
-                scope.launch { loadServices() }
+    if (showQuickRepair) {
+        QuickCreateRepairDialog(
+            onCreated = { job ->
+                showQuickRepair = false
+                addRepairJob(job)
+                scope.launch { loadRepairJobs() }
             },
-            onDeleted = { msg ->
-                showQuickService = false
-                editService = null
-                showMsg(msg, false)
-                scope.launch { loadServices() }
-            },
-            onDismiss = {
-                showQuickService = false
-                editService = null
-            }
+            onDismiss = { showQuickRepair = false }
         )
     }
     if (showHeld) {
@@ -1252,7 +1278,7 @@ fun PosScreen() {
                     Box(Modifier.weight(1f)) {
                         SearchField(
                             search, { search = it },
-                            if (posTab == "services") "Search services"
+                            if (posTab == "services") "Search job, customer, phone, device"
                             else "Search, SKU, barcode"
                         )
                     }
@@ -1315,120 +1341,41 @@ fun PosScreen() {
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 if (posTab == "services") {
-                    FilterChip(
-                        selected = true,
-                        onClick = { showQuickService = true },
-                        label = {
-                            Text("Quick Add Service", maxLines = 1, softWrap = false)
-                        },
-                        leadingIcon = {
-                            Icon(
-                                Icons.Filled.Add, contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = Blue, selectedLabelColor = Color.White,
-                            selectedLeadingIconColor = Color.White,
-                            containerColor = Color.White
-                        )
-                    )
-                } else {
-                    FilterChip(
-                        selected = true,
-                        onClick = { showQuickAdd = true },
-                        label = { Text("Quick Add", maxLines = 1, softWrap = false) },
-                        leadingIcon = {
-                            Icon(
-                                Icons.Filled.Add, contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = Blue, selectedLabelColor = Color.White,
-                            selectedLeadingIconColor = Color.White,
-                            containerColor = Color.White
-                        )
-                    )
-                    FilterChip(
-                        selected = categoryId == null,
-                        onClick = { categoryId = null },
-                        label = { Text("All", maxLines = 1, softWrap = false) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = Blue, selectedLabelColor = Color.White,
-                            containerColor = Color.White
-                        )
-                    )
-                    categories.forEach { cat ->
-                        FilterChip(
-                            selected = categoryId == cat.i("id"),
-                            onClick = { categoryId = cat.i("id") },
-                            label = {
-                                Text(cat.s("name") ?: "-", maxLines = 1, softWrap = false)
-                            },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = Blue, selectedLabelColor = Color.White,
-                                containerColor = Color.White
-                            )
-                        )
-                    }
-                }
-                FilterChip(
-                    selected = false,
-                    onClick = { showHeld = true },
-                    label = {
-                        Text(
-                            if (heldCount > 0) "Held bills ($heldCount)" else "Held bills",
-                            maxLines = 1, softWrap = false
-                        )
-                    },
-                    colors = FilterChipDefaults.filterChipColors(containerColor = Color.White)
-                )
-            }
-            Spacer(Modifier.height(6.dp))
-            if (message != null) {
-                Box(Modifier.padding(horizontal = 16.dp)) { MessageBanner(message, messageIsError) }
-                Spacer(Modifier.height(6.dp))
-            }
-            // Product / service grid
-            Box(Modifier.weight(1f).padding(horizontal = 16.dp)) {
-              if (posTab == "services") {
-                Refreshable(onRefresh = { loadServices() }) {
+                Refreshable(onRefresh = { loadRepairJobs() }) {
                     when {
-                        servicesLoading && services.isEmpty() -> LoadingBox()
-                        servicesError != null && services.isEmpty() ->
-                            ErrorBox(servicesError!!) { scope.launch { loadServices() } }
-                        services.isEmpty() -> LazyColumn(Modifier.fillMaxSize()) {
+                        repairLoading && repairJobs.isEmpty() -> LoadingBox()
+                        repairError != null && repairJobs.isEmpty() ->
+                            ErrorBox(repairError!!) { scope.launch { loadRepairJobs() } }
+                        repairJobs.isEmpty() -> LazyColumn(Modifier.fillMaxSize()) {
                             item {
                                 Column {
                                     EmptyBox(
-                                        "No services yet. Quick-add your first " +
-                                            "service and it goes straight into the cart."
+                                        "No open repair jobs. Quick-create a " +
+                                            "repair job and add its balance to the bill."
                                     )
                                     Spacer(Modifier.height(10.dp))
                                     PrimaryButton(
-                                        "Quick Add Service",
-                                        onClick = { showQuickService = true }
+                                        "Quick Create Service",
+                                        onClick = { showQuickRepair = true }
                                     )
                                 }
                             }
                         }
-                        else -> LazyVerticalGrid(
-                            columns = GridCells.Fixed(2),
-                            modifier = Modifier.fillMaxSize(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        else -> LazyColumn(
+                            Modifier.fillMaxSize(),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
-                            contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 10.dp)
+                            contentPadding = androidx.compose.foundation.layout
+                                .PaddingValues(bottom = 10.dp)
                         ) {
-                            items(services.size) { idx ->
-                                val service = services[idx]
-                                ServiceGridCard(
-                                    service = service,
-                                    inCartQty = cart.filter {
-                                        it.isService && it.serviceId == service.i("id")
-                                    }.sumOf { it.qty },
-                                    onAdd = { addService(service) },
-                                    onEdit = { editService = service }
+                            items(repairJobs.size) { idx ->
+                                val job = repairJobs[idx]
+                                RepairJobCard(
+                                    job = job,
+                                    inCart = cart.any {
+                                        it.isRepair &&
+                                            it.repairTicketId == repairJobId(job)
+                                    },
+                                    onAdd = { addRepairJob(job) }
                                 )
                             }
                         }
@@ -1590,7 +1537,7 @@ fun PosScreen() {
                                     { serialPickerIndex = idx }
                                 } else null,
                                 onPickBatch = if (cart[idx].variantId != null &&
-                                    !cart[idx].isCustom && !cart[idx].isService
+                                    !cart[idx].isCustom && !cart[idx].isService && !cart[idx].isRepair
                                 ) {
                                     { openBatchPicker(idx) }
                                 } else null,
@@ -1723,6 +1670,9 @@ fun PosScreen() {
                             "${item.productName} x${qty(item.qty)} (Service)",
                             rs(item.lineTotal)
                         )
+                    }
+                    cart.filter { it.isRepair }.forEach { item ->
+                        KeyValue(item.productName, rs(item.lineTotal))
                     }
                     KeyValue("Subtotal", rs(subtotal))
                     if (itemDiscounts > 0) KeyValue("Item discounts", "-${rs(itemDiscounts)}", Red)
@@ -2039,7 +1989,20 @@ fun CartLine(
                         )
                         Spacer(Modifier.height(10.dp))
                     }
-                    AmountField("Quantity", qtyText, { qtyText = it })
+                    if (item.isRepair) {
+                        repairDetailLines(item).forEach { line ->
+                            Text(line, color = Grey, fontSize = 12.sp)
+                        }
+                        Text(
+                            "Job total ${rs(item.repairTotal)}  •  " +
+                                "Balance ${rs(item.repairBalance)}",
+                            color = Blue, fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Spacer(Modifier.height(10.dp))
+                    } else {
+                        AmountField("Quantity", qtyText, { qtyText = it })
+                    }
                     if (item.batchLabel != null) {
                         Text(
                             item.batchLabel!!, color = Amber, fontSize = 12.sp,
@@ -2047,7 +2010,7 @@ fun CartLine(
                         )
                         Spacer(Modifier.height(6.dp))
                     }
-                    if (!item.isCustom && !item.isService && lineCap != null) {
+                    if (!item.isCustom && !item.isService && !item.isRepair && lineCap != null) {
                         Text(
                             item.capMessage(lineCap),
                             color = Grey, fontSize = 12.sp
@@ -2057,8 +2020,18 @@ fun CartLine(
                         Text(editError!!, color = Red, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     }
                     Spacer(Modifier.height(10.dp))
-                    AmountField("Unit price (Rs.)", price, { price = it })
-                    if (!item.isCustom && !item.isService) {
+                    AmountField(
+                        if (item.isRepair) "Amount to collect (Rs.)"
+                        else "Unit price (Rs.)",
+                        price, { price = it }
+                    )
+                    if (item.isRepair && item.repairBalance > 0) {
+                        Text(
+                            "Up to the job balance ${rs(item.repairBalance)}",
+                            color = Grey, fontSize = 12.sp
+                        )
+                    }
+                    if (!item.isCustom && !item.isService && !item.isRepair) {
                     Spacer(Modifier.height(10.dp))
                     DiscountInput(
                         label = "Item discount",
@@ -2079,13 +2052,28 @@ fun CartLine(
             },
             confirmButton = {
                 Button(onClick = {
-                    val newQty = parseAmount(qtyText)
+                    val newQty = if (item.isRepair) 1.0 else parseAmount(qtyText)
                     val cap = lineCap
                     if (newQty <= 0) {
                         editError = "Enter a quantity above 0."
                         return@Button
                     }
-                    if (!item.isCustom && !item.isService && cap != null && newQty > cap) {
+                    if (item.isRepair) {
+                        val amount = parseAmount(price)
+                        if (amount <= 0) {
+                            editError = "Enter an amount above Rs. 0."
+                            return@Button
+                        }
+                        if (item.repairBalance > 0 && amount > item.repairBalance) {
+                            editError = "Amount cannot be more than the job " +
+                                "balance ${rs(item.repairBalance)}."
+                            price = fmtInput(item.repairBalance)
+                            return@Button
+                        }
+                    }
+                    if (!item.isCustom && !item.isService && !item.isRepair &&
+                        cap != null && newQty > cap
+                    ) {
                         editError = item.capMessage(cap)
                         qtyText = fmtInput(cap)
                         return@Button
@@ -2099,10 +2087,10 @@ fun CartLine(
                                 description.trim().ifBlank { item.productName }
                             } else item.productName,
                             unitPrice = parseAmount(price),
-                            discountType = if (item.isCustom || item.isService) {
+                            discountType = if (item.isCustom || item.isService || item.isRepair) {
                                 "amount"
                             } else discType,
-                            discountValue = if (item.isCustom || item.isService) {
+                            discountValue = if (item.isCustom || item.isService || item.isRepair) {
                                 0.0
                             } else parseAmount(discValue)
                         )
@@ -2130,6 +2118,22 @@ fun CartLine(
                     color = Blue, fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false
                 )
+            }
+            if (item.isRepair) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Badge(
+                        "Repair · ${repairStatusLabel(item.repairStatus)}",
+                        BlueLight, Blue
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        listOfNotNull(item.repairCustomerName, item.repairProblem)
+                            .joinToString("  •  "),
+                        color = Grey, fontSize = 11.sp, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
             if (item.batchLabel != null) {
                 Spacer(Modifier.height(3.dp))
@@ -2169,10 +2173,20 @@ fun CartLine(
             Spacer(Modifier.height(4.dp))
             // Row 2: qty stepper + unit price / line total + edit/delete
             Row(verticalAlignment = Alignment.CenterVertically) {
-                QtyStepper(item.qty, { q ->
-                    val capped = cappedQty(q)
-                    if (capped <= 0) onRemove() else onUpdate(item.copy(qty = capped, serials = item.serials.take(capped.toInt().coerceAtLeast(0)), serialIds = item.serialIds.take(capped.toInt().coerceAtLeast(0))))
-                })
+                if (item.isRepair) {
+                    Text(
+                        "Balance ${rs(item.repairBalance)}",
+                        color = Grey, fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1, softWrap = false
+                    )
+                    Spacer(Modifier.width(8.dp))
+                } else {
+                    QtyStepper(item.qty, { q ->
+                        val capped = cappedQty(q)
+                        if (capped <= 0) onRemove() else onUpdate(item.copy(qty = capped, serials = item.serials.take(capped.toInt().coerceAtLeast(0)), serialIds = item.serialIds.take(capped.toInt().coerceAtLeast(0))))
+                    })
+                }
                 Column(
                     Modifier.weight(1f).padding(end = 2.dp),
                     horizontalAlignment = Alignment.End
@@ -2182,7 +2196,9 @@ fun CartLine(
                         fontSize = 15.sp, maxLines = 1, softWrap = false
                     )
                     Text(
-                        "${rs(item.unitPrice)} / pc", color = Grey, fontSize = 11.sp,
+                        if (item.isRepair) "to collect"
+                        else "${rs(item.unitPrice)} / pc",
+                        color = Grey, fontSize = 11.sp,
                         maxLines = 1, softWrap = false
                     )
                 }
@@ -2250,11 +2266,19 @@ fun CartLine(
                         item.displayName, fontWeight = FontWeight.SemiBold, color = Ink,
                         maxLines = 2, overflow = TextOverflow.Ellipsis
                     )
-                    if (item.isCustom || item.isService) {
+                    if (item.isCustom || item.isService || item.isRepair) {
                         Text(
-                            if (item.isService) "Service" else "Quick sale item",
+                            when {
+                                item.isRepair ->
+                                    "Repair · ${repairStatusLabel(item.repairStatus)}" +
+                                        (item.repairCustomerName
+                                            ?.let { "  •  $it" } ?: "")
+                                item.isService -> "Service"
+                                else -> "Quick sale item"
+                            },
                             color = Blue, fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false
+                            fontWeight = FontWeight.SemiBold, maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     if (item.batchLabel != null) {

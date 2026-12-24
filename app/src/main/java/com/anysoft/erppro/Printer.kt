@@ -30,7 +30,9 @@ data class ReceiptItem(
     val serial: String? = null,
     val warranty: String? = null,
     /** "Batch B-101" / "Batch B-101 x2, Batch B-102 x1" when present. */
-    val batchText: String? = null
+    val batchText: String? = null,
+    /** Extra printed detail lines (repair job customer/problem/...). */
+    val detailLines: List<String> = emptyList()
 ) {
     /** Product name with variant appended (variant "Default" is hidden). */
     val displayName: String
@@ -158,7 +160,7 @@ fun receiptFromInvoiceJson(
     val items = o.arr("items").filter { li ->
         // items[] is every printed line; custom/extra/service lines are
         // appended from their own arrays below (no duplicates).
-        li.s("line_type") !in listOf("custom", "extra_charge", "service")
+        li.s("line_type") !in listOf("custom", "extra_charge", "service", "repair")
     }.map { li ->
         val qty = li.d("quantity").takeIf { it > 0 } ?: li.d("qty")
         val unitPrice = li.d("unit_price").takeIf { it > 0 } ?: li.d("price")
@@ -200,7 +202,20 @@ fun receiptFromInvoiceJson(
                 .takeIf { it > 0 } ?: (qty * unitPrice)
         )
     }
-    val allItems = (items + customItems + serviceItems).ifEmpty { fallbackItems }
+    // Repair job lines print with job/customer/problem details.
+    val repairItems = o.arr("repair_items").map { li ->
+        val amount = li.d("amount").takeIf { it > 0 }
+            ?: li.d("total_price").takeIf { it > 0 } ?: li.d("unit_price")
+        ReceiptItem(
+            name = repairLineName(li),
+            qty = 1.0,
+            unitPrice = amount,
+            total = amount,
+            detailLines = repairDetailLines(li)
+        )
+    }
+    val allItems = (items + customItems + serviceItems + repairItems)
+        .ifEmpty { fallbackItems }
     val extraCharges = o.arr("extra_charges").map { li ->
         ReceiptExtraCharge(
             description = li.s("description") ?: li.s("name") ?: "Extra charge",
@@ -541,6 +556,7 @@ object Printer {
             )
             item.serial?.takeIf { it.isNotBlank() }?.let { leftWrapped("S/N: ${clean(it)}") }
             item.batchText?.takeIf { it.isNotBlank() }?.let { leftWrapped(clean(it)) }
+            item.detailLines.forEach { leftWrapped(clean(it)) }
             item.warranty?.takeIf { it.isNotBlank() }?.let { leftWrapped("Warranty: ${clean(it)}") }
         }
 

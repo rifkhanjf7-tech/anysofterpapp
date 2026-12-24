@@ -157,3 +157,14 @@ artifact.
   batch rows, and invoice preview/print/WhatsApp show the batch no.
   Needs API 2.9 (`GET pos/batches?variant_id=`); on older servers the
   item is added without a batch and the app says so.
+- **POS Services = repair jobs** (API 2.10, replaces the v2.4 services
+  catalogue) — Services tab lists/searches open repair jobs
+  (received / in progress / ready) with job no, customer, device,
+  problem, status and balance; tap adds the balance as a distinct cart
+  line (amount editable up to the balance, never duplicated).
+  **Quick Create Service** makes a job (customer, phone, brand/model,
+  problem, cost, advance) and adds it to the bill. Repair lines mix
+  with products/custom/extra charges, repair-only bills work,
+  checkout/hold send `repair_items[] {repair_ticket_id, amount}`,
+  hold/resume preserves them, and sale detail + invoice
+  preview/print/WhatsApp show the job details.

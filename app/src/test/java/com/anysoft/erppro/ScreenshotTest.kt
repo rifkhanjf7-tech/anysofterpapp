@@ -542,64 +542,71 @@ class ScreenshotTest {
     }
 
     @Test
-    fun posServicesGridAndServiceOnlyCart() {
+    fun posRepairServicesListAndRepairOnlyCart() {
         composeRule.setContent {
             Shell(null, "pos") { PosScreen() }
         }
         waitText("Anker 737 Power Bank")
         composeRule.onNodeWithText("Services").performClick()
-        waitText("Phone Repair Labour")
-        waitText("Quick Add Service")
-        capture("26-pos-services-grid")
-        // Service-only bill: no product in cart, Payment must enable.
-        composeRule.onAllNodesWithText("Phone Repair Labour", substring = true)[0]
-            .performClick()
-        waitText("3,500")
-        capture("27-pos-service-only-cart")
+        waitText("JOB-2026-0142")
+        waitText("Quick Create Service")
+        waitText("Balance Rs. 6,500.00")
+        capture("26-pos-repair-services")
+        // Repair-only bill: tap job adds its balance, Payment enables.
+        composeRule.onNodeWithText("JOB-2026-0142").performClick()
+        waitText("Repair JOB-2026-0142")
+        waitText("to collect")
+        capture("27-pos-repair-cart")
+        // Tapping again must not duplicate the job.
+        composeRule.onNodeWithText("JOB-2026-0142").performClick()
+        waitText("already in the cart")
         composeRule.onNodeWithText("Payment", substring = true).performClick()
         waitText("Payment (split)")
-        waitText("Phone Repair Labour x1 (Service)")
+        waitText("Repair JOB-2026-0142")
     }
 
     @Test
-    fun posQuickAddServiceDialog() {
-        val saved = mutableListOf<JSONObject>()
+    fun posQuickCreateRepairDialog() {
+        val created = mutableListOf<JSONObject>()
         composeRule.setContent {
             Shell(null, "pos") {
                 androidx.compose.foundation.layout.Column(
                     Modifier.padding(16.dp)
                 ) {
                     Text(
-                        "Quick Add Service", fontWeight = FontWeight.Bold,
+                        "Quick Create Repair Job", fontWeight = FontWeight.Bold,
                         fontSize = 20.sp, color = Ink
                     )
                     Spacer(Modifier.size(12.dp))
                     AppCard {
-                        QuickAddServiceContent(
-                            existing = null,
-                            onSaved = { service, _ -> saved.add(service) },
-                            onDeleted = {},
+                        QuickCreateRepairContent(
+                            onCreated = { created.add(it) },
                             onDismiss = {}
                         )
                     }
                 }
             }
         }
-        waitText("Creates the service")
-        waitText("Income account")
-        composeRule.onNodeWithTag("service-name")
-            .performTextInput("Battery Replacement Labour")
-        composeRule.onNodeWithTag("service-price").performTextInput("2500")
-        composeRule.onNodeWithTag("service-description")
-            .performTextInput("Labour only, battery not included")
-        composeRule.waitForIdle()
-        capture("28-pos-quick-add-service")
-        composeRule.onNodeWithText("Save service & add to cart")
+        waitText("Creates the repair job")
+        composeRule.onNodeWithTag("repair-customer")
+            .performTextInput("Mohamed Rifkhan")
+        composeRule.onNodeWithTag("repair-phone")
+            .performTextInput("077 545 3144")
+        composeRule.onNodeWithTag("repair-brand").performTextInput("Samsung")
+        composeRule.onNodeWithTag("repair-model").performTextInput("Galaxy A15")
+        composeRule.onNodeWithTag("repair-problem")
+            .performTextInput("Display broken, touch not working")
+        composeRule.onNodeWithTag("repair-cost").performTextInput("18500")
+        composeRule.onNodeWithTag("repair-advance").performTextInput("5000")
+        waitText("Balance to bill: Rs. 13,500.00")
+        capture("28-pos-quick-create-repair")
+        composeRule.onNodeWithText("Create job & add to bill")
             .performScrollTo().performClick()
-        composeRule.waitUntil(timeoutMillis = 10_000) { saved.isNotEmpty() }
-        check(saved[0].i("id") == 71 && saved[0].d("price") == 2500.0) {
-            "quick service not saved: $saved"
-        }
+        composeRule.waitUntil(timeoutMillis = 10_000) { created.isNotEmpty() }
+        check(
+            created[0].i("id") == 501 &&
+                repairBalance(created[0]) == 13500.0
+        ) { "quick repair job not created: $created" }
     }
 
     @Test
@@ -718,6 +725,10 @@ class ScreenshotTest {
         composeRule.waitForIdle()
         waitText("B-2025-118")
         capture("35-sale-detail-batch")
+        composeRule.onAllNodes(hasScrollAction())[0].performScrollToIndex(11)
+        composeRule.waitForIdle()
+        waitText("JOB-2026-0142")
+        capture("36-sale-detail-repair")
     }
 
     // ------------------------------------------------------------ fake data
@@ -775,6 +786,19 @@ class ScreenshotTest {
         .put(
             "extra_charges", JSONArray().put(
                 JSONObject().put("description", "Delivery").put("amount", 500.0)
+            )
+        )
+        .put(
+            "repair_items", JSONArray().put(
+                JSONObject()
+                    .put("repair_ticket_id", 142).put("job_no", "JOB-2026-0142")
+                    .put("customer_name", "Mohamed Rifkhan")
+                    .put("customer_phone", "077 545 3144")
+                    .put("device_brand", "Samsung").put("device_model", "Galaxy A15")
+                    .put("problem_description", "Display broken, touch not working")
+                    .put("status", "ready")
+                    .put("total", 18500.0).put("advance_paid", 12000.0)
+                    .put("balance", 6500.0).put("amount", 6500.0)
             )
         )
         .put(
@@ -905,47 +929,74 @@ class ScreenshotTest {
                             .put("stock", 1)
                     )
                 )
-            route == "pos/services" && method == "GET" -> JSONArray()
-                .put(
-                    JSONObject().put("id", 3).put("name", "Phone Repair Labour")
-                        .put("description", "Repair labour charge")
-                        .put("price", 3500.0).put("is_active", true)
-                        .put("income_account_id", 90)
-                        .put("income_account_name", "Service Income")
-                )
-                .put(
-                    JSONObject().put("id", 4).put("name", "Data Transfer Service")
-                        .put("description", "Old phone to new phone")
-                        .put("price", 1500.0).put("is_active", true)
-                )
-                .put(
-                    JSONObject()
-                        .put("id", 5)
-                        .put("name", "Computer Service & Full Cleanup")
-                        .put("description", "Dust cleaning and thermal paste")
-                        .put("price", 4500.0).put("is_active", true)
-                )
-                .put(
-                    JSONObject().put("id", 6).put("name", "Screen Protector Fitting")
-                        .put("description", "Fitting only")
-                        .put("price", 500.0).put("is_active", true)
-                )
-            route == "pos/services/quick" && method == "POST" -> JSONObject()
-                .put("id", 71).put("name", "Battery Replacement Labour")
-                .put("description", "Labour only, battery not included")
-                .put("price", 2500.0).put("is_active", true)
-                .put("income_account_id", 90)
-                .put("income_account_name", "Service Income")
-            route == "pos/income-accounts" -> JSONArray()
-                .put(
-                    JSONObject().put("id", 90).put("account_code", "4150")
-                        .put("account_name", "Service Income")
-                        .put("is_default_service_income", true)
-                )
-                .put(
-                    JSONObject().put("id", 70).put("account_code", "4210")
-                        .put("account_name", "Technical Service & Repair Fees")
-                )
+            route == "pos/repair-jobs" && method == "GET" -> JSONObject().put(
+                "jobs", JSONArray()
+                    .put(
+                        JSONObject()
+                            .put("id", 142).put("job_no", "JOB-2026-0142")
+                            .put("customer_name", "Mohamed Rifkhan")
+                            .put("customer_phone", "077 545 3144")
+                            .put("device_brand", "Samsung")
+                            .put("device_model", "Galaxy A15")
+                            .put(
+                                "problem_description",
+                                "Display broken, touch not working"
+                            )
+                            .put("status", "ready")
+                            .put("estimated_cost", 18500.0)
+                            .put("final_cost", 18500.0)
+                            .put("advance_paid", 12000.0)
+                            .put("total", 18500.0).put("balance", 6500.0)
+                    )
+                    .put(
+                        JSONObject()
+                            .put("id", 143).put("job_no", "JOB-2026-0143")
+                            .put("customer_name", "Nimal Perera")
+                            .put("customer_phone", "071 234 5678")
+                            .put("device_brand", "Apple")
+                            .put("device_model", "iPhone 12")
+                            .put(
+                                "problem_description",
+                                "Battery draining fast, replace battery"
+                            )
+                            .put("status", "in_progress")
+                            .put("estimated_cost", 14500.0)
+                            .put("advance_paid", 5000.0)
+                            .put("total", 14500.0).put("balance", 9500.0)
+                    )
+                    .put(
+                        JSONObject()
+                            .put("id", 144).put("job_no", "JOB-2026-0144")
+                            .put("customer_name", "Saman Kumara")
+                            .put("customer_phone", "076 987 6543")
+                            .put("device_brand", "Xiaomi")
+                            .put("device_model", "Redmi Note 13")
+                            .put(
+                                "problem_description",
+                                "Charging port loose, not charging"
+                            )
+                            .put("status", "received")
+                            .put("estimated_cost", 4500.0)
+                            .put("advance_paid", 0.0)
+                            .put("total", 4500.0).put("balance", 4500.0)
+                    )
+            )
+            route == "pos/repair-jobs" && method == "POST" -> JSONObject().put(
+                "job", JSONObject()
+                    .put("id", 501).put("job_no", "JOB-2026-0501")
+                    .put("customer_name", "Mohamed Rifkhan")
+                    .put("customer_phone", "077 545 3144")
+                    .put("device_brand", "Samsung")
+                    .put("device_model", "Galaxy A15")
+                    .put(
+                        "problem_description",
+                        "Display broken, touch not working"
+                    )
+                    .put("status", "received")
+                    .put("estimated_cost", 18500.0)
+                    .put("advance_paid", 5000.0)
+                    .put("total", 18500.0).put("balance", 13500.0)
+            )
             route == "pos/config" -> JSONObject()
                 .put("tax_enabled", false).put("tax_name", "VAT").put("tax_percent", 0)
             route == "pos/salesmen" -> JSONArray()
