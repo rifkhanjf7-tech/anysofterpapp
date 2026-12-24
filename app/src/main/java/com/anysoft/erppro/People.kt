@@ -216,7 +216,7 @@ fun PeopleScreen(isSupplier: Boolean) {
                                         Text(
                                             person.s("name") ?: "-",
                                             fontWeight = FontWeight.SemiBold, color = Ink,
-                                            maxLines = 1, overflow = TextOverflow.Ellipsis
+                                            maxLines = 2, overflow = TextOverflow.Ellipsis
                                         )
                                         val contact = listOfNotNull(person.s("phone"), person.s("email"))
                                             .joinToString("  •  ")
@@ -294,7 +294,7 @@ private fun MiniStat(label: String, value: String, modifier: Modifier) {
     ) {
         Text(label, color = Grey, fontSize = 11.sp)
         Text(
-            value, color = Ink, fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
+            value, color = Ink, fontWeight = FontWeight.SemiBold, fontSize = 12.sp,
             maxLines = 1, overflow = TextOverflow.Ellipsis
         )
     }

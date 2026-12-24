@@ -288,7 +288,7 @@ fun PurchasePaymentRows(
                             )
                         }
                         Box(Modifier.weight(1f)) {
-                            AmountField("Amount (Rs.)", row.amount, {
+                            AmountField("Amount", row.amount, {
                                 payments[idx] = row.copy(amount = it)
                             })
                         }
@@ -898,7 +898,7 @@ fun PurchaseFormScreen(purchaseId: Int?, onSaved: (Int?) -> Unit) {
                 }
             }
         }
-        item { SectionTitle("Payment (split allowed)") }
+        item { SectionTitle("Payment (split)") }
         item {
             PurchasePaymentRows(
                 payments = payments,
@@ -1194,8 +1194,8 @@ fun PurchaseDetailScreen(
                                     Text(
                                         purchase.s("purchase_no") ?: purchase.s("invoice_no")
                                             ?: "#${purchase.i("id")}",
-                                        fontWeight = FontWeight.ExtraBold, fontSize = 20.sp,
-                                        color = Color.White
+                                        fontWeight = FontWeight.ExtraBold, fontSize = 17.sp,
+                                        color = Color.White, maxLines = 1, softWrap = false
                                     )
                                     Text(
                                         prettyDate(purchase.s("purchase_date") ?: purchase.s("created_at")),
@@ -1205,7 +1205,7 @@ fun PurchaseDetailScreen(
                                 Column(horizontalAlignment = Alignment.End) {
                                     Text(
                                         rs(purchase.d("grand_total")),
-                                        fontWeight = FontWeight.ExtraBold, fontSize = 19.sp,
+                                        fontWeight = FontWeight.ExtraBold, fontSize = 17.sp, maxLines = 1, softWrap = false,
                                         color = Color.White
                                     )
                                     Spacer(Modifier.height(4.dp))

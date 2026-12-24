@@ -151,32 +151,39 @@ fun ProductsScreen(onOpenProduct: (Int) -> Unit, onAddProduct: () -> Unit = {}) 
                     items(rows.size) { idx ->
                         val p = rows[idx]
                         AppCard(onClick = { onOpenProduct(p.i("id")) }) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                NetworkImage(p.s("image_url"), 58.dp)
-                                Spacer(Modifier.width(12.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text(
-                                        p.s("name") ?: "-",
-                                        fontWeight = FontWeight.SemiBold, color = Ink,
-                                        maxLines = 2, overflow = TextOverflow.Ellipsis
-                                    )
-                                    val meta = listOfNotNull(p.s("category_name"), p.s("brand_name"))
-                                        .joinToString("  •  ")
-                                    if (meta.isNotBlank()) {
-                                        Text(meta, color = Grey, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    }
-                                    SkuBarcodeLines(p.s("sku"), p.s("barcode"))
-                                    Spacer(Modifier.height(4.dp))
-                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        if (p.b("is_digital")) Badge("Digital", BlueLight, Blue)
-                                        if (p.i("variant_count") > 0) Badge("${p.i("variant_count")} variants", GreyLight, Grey)
-                                        if (p.b("show_on_web")) Badge("Web", GreenLight, Green)
+                            Column {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    NetworkImage(p.s("image_url"), 52.dp)
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            p.s("name") ?: "-",
+                                            fontWeight = FontWeight.SemiBold, color = Ink,
+                                            maxLines = 2, overflow = TextOverflow.Ellipsis
+                                        )
+                                        val meta = listOfNotNull(p.s("category_name"), p.s("brand_name"))
+                                            .joinToString("  \u2022  ")
+                                        if (meta.isNotBlank()) {
+                                            Text(meta, color = Grey, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
                                     }
                                 }
-                                Column(horizontalAlignment = Alignment.End) {
-                                    Text(rs(p.d("price")), fontWeight = FontWeight.Bold, color = Blue)
-                                    Spacer(Modifier.height(4.dp))
-                                    StockBadge(p.d("stock"))
+                                Spacer(Modifier.height(8.dp))
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        SkuBarcodeLines(p.s("sku"), p.s("barcode"))
+                                        Spacer(Modifier.height(4.dp))
+                                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            if (p.b("is_digital")) Badge("Digital", BlueLight, Blue)
+                                            if (p.i("variant_count") > 0) Badge("${p.i("variant_count")} variants", GreyLight, Grey)
+                                            if (p.b("show_on_web")) Badge("Web", GreenLight, Green)
+                                        }
+                                    }
+                                    Column(horizontalAlignment = Alignment.End) {
+                                        Text(rs(p.d("price")), fontWeight = FontWeight.Bold, color = Blue, maxLines = 1, softWrap = false)
+                                        Spacer(Modifier.height(4.dp))
+                                        StockBadge(p.d("stock"))
+                                    }
                                 }
                             }
                         }

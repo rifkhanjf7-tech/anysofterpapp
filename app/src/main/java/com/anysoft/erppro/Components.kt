@@ -257,7 +257,7 @@ fun StatCard(
                     }
                     Spacer(Modifier.width(8.dp))
                 }
-                Text(label, color = Grey, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 2)
+                Text(label, color = Grey, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Spacer(Modifier.height(4.dp))
             Text(

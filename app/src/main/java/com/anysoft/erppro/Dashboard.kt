@@ -126,18 +126,20 @@ fun DashboardScreen(
                                     d.d("pending_commission") > 0
                                 ) {
                                     Spacer(Modifier.height(12.dp))
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        if (d.has("total_customers")) {
-                                            HeroStat("Customers", d.i("total_customers").toString(), Modifier.weight(1f))
-                                        }
-                                        if (d.has("total_suppliers")) {
-                                            HeroStat("Suppliers", d.i("total_suppliers").toString(), Modifier.weight(1f))
-                                        }
-                                        if (d.has("active_repairs")) {
-                                            HeroStat("Active repairs", d.i("active_repairs").toString(), Modifier.weight(1f))
-                                        }
-                                        if (d.d("pending_commission") > 0) {
-                                            HeroStat("Commission due", rsShort(d.d("pending_commission")), Modifier.weight(1f))
+                                    val heroStats = buildList {
+                                        if (d.has("total_customers")) add("Customers" to d.i("total_customers").toString())
+                                        if (d.has("total_suppliers")) add("Suppliers" to d.i("total_suppliers").toString())
+                                        if (d.has("active_repairs")) add("Active repairs" to d.i("active_repairs").toString())
+                                        if (d.d("pending_commission") > 0) add("Commission due" to rsShort(d.d("pending_commission")))
+                                    }
+                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        heroStats.chunked(2).forEach { rowStats ->
+                                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                rowStats.forEach { (label, value) ->
+                                                    HeroStat(label, value, Modifier.weight(1f))
+                                                }
+                                                if (rowStats.size == 1) Spacer(Modifier.weight(1f))
+                                            }
                                         }
                                     }
                                 }

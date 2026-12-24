@@ -763,7 +763,7 @@ fun PosScreen() {
                 Spacer(Modifier.height(10.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f)) {
-                        SearchField(search, { search = it }, "Search product, SKU, barcode")
+                        SearchField(search, { search = it }, "Search, SKU, barcode")
                     }
                     Spacer(Modifier.width(8.dp))
                     Button(
@@ -857,37 +857,37 @@ fun PosScreen() {
                                 val p = products[idx]
                                 val inCart = cart.filter { it.productId == p.i("id") }.sumOf { it.qty }
                                 AppCard(
-                                    modifier = Modifier.height(108.dp),
+                                    modifier = Modifier.height(132.dp),
                                     onClick = { addProduct(p) }
                                 ) {
                                     Column {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
-                                            NetworkImage(p.s("image_url"), 46.dp)
+                                            NetworkImage(p.s("image_url"), 36.dp)
                                             Spacer(Modifier.width(8.dp))
-                                            Column(Modifier.weight(1f)) {
-                                                Text(
-                                                    p.s("name") ?: "-",
-                                                    fontWeight = FontWeight.SemiBold, color = Ink,
-                                                    maxLines = 2, overflow = TextOverflow.Ellipsis,
-                                                    fontSize = 13.sp, lineHeight = 16.sp,
-                                                    modifier = Modifier.heightIn(min = 32.dp)
+                                            if (addingId == p.i("id")) {
+                                                CircularProgressIndicator(
+                                                    color = Blue, modifier = Modifier.size(14.dp), strokeWidth = 2.dp
                                                 )
-                                                if (addingId == p.i("id")) {
-                                                    CircularProgressIndicator(
-                                                        color = Blue, modifier = Modifier.size(14.dp), strokeWidth = 2.dp
-                                                    )
-                                                } else {
-                                                    Text(
-                                                        "\u25cf In stock: ${qty(p.d("stock"))}" +
-                                                            if (inCart > 0) " \u00b7 In cart: ${qty(inCart)}" else "",
-                                                        color = if (p.d("stock") > 0) Green else Red,
-                                                        fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
-                                                        maxLines = 1, overflow = TextOverflow.Ellipsis
-                                                    )
-                                                }
+                                            } else {
+                                                Text(
+                                                    "\u25cf In stock: ${qty(p.d("stock"))}" +
+                                                        if (inCart > 0) " \u00b7 In cart: ${qty(inCart)}" else "",
+                                                    color = if (p.d("stock") > 0) Green else Red,
+                                                    fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+                                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f)
+                                                )
                                             }
                                         }
                                         Spacer(Modifier.height(6.dp))
+                                        Text(
+                                            p.s("name") ?: "-",
+                                            fontWeight = FontWeight.SemiBold, color = Ink,
+                                            maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                            fontSize = 13.sp, lineHeight = 16.sp,
+                                            modifier = Modifier.fillMaxWidth().heightIn(min = 32.dp)
+                                        )
+                                        Spacer(Modifier.height(4.dp))
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             Text(
                                                 rs(p.d("price")), fontWeight = FontWeight.ExtraBold,
@@ -1091,7 +1091,7 @@ fun PosScreen() {
             Spacer(Modifier.height(12.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "Payment (split allowed)",
+                    "Payment (split)",
                     fontWeight = FontWeight.Bold, color = Ink, fontSize = 16.sp,
                     modifier = Modifier.weight(1f)
                 )
@@ -1144,7 +1144,7 @@ fun PosScreen() {
                                 )
                             }
                             Box(Modifier.weight(1f)) {
-                                AmountField("Amount (Rs.)", row.amount, {
+                                AmountField("Amount", row.amount, {
                                     payments[idx] = row.copy(amount = it)
                                 })
                             }

@@ -187,7 +187,7 @@ class ScreenshotTest {
         composeRule.onNodeWithText("Cart").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Payment", substring = true).performClick()
-        waitText("Payment (split allowed)")
+        waitText("Payment (split)")
         composeRule.onNodeWithText("Add payment", substring = true).performClick()
         composeRule.waitForIdle()
         capture("04-pos-payment-split")
@@ -224,7 +224,7 @@ class ScreenshotTest {
         }
         waitText("Invoice preview")
         capture("07-sale-details")
-        composeRule.onNodeWithText("Preview").performClick()
+        composeRule.onAllNodesWithText("Preview")[0].performClick()
         composeRule.waitForIdle()
         capture("08-invoice-preview")
     }

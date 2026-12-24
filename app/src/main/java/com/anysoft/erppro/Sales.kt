@@ -366,7 +366,7 @@ fun OrderDetailScreen(isPurchase: Boolean, orderId: Int, onDeleted: () -> Unit =
                                         )
                                         Text(
                                             o.s("invoice_no") ?: o.s("purchase_no") ?: "#${o.i("id")}",
-                                            fontWeight = FontWeight.ExtraBold, fontSize = 20.sp, color = Color.White
+                                            fontWeight = FontWeight.ExtraBold, fontSize = 17.sp, color = Color.White, maxLines = 1, softWrap = false
                                         )
                                         Text(
                                             prettyDateTime(o.s("created_at") ?: o.s("purchase_date")),
@@ -376,7 +376,7 @@ fun OrderDetailScreen(isPurchase: Boolean, orderId: Int, onDeleted: () -> Unit =
                                     Column(horizontalAlignment = Alignment.End) {
                                         Text(
                                             rs(o.d("grand_total")),
-                                            fontWeight = FontWeight.ExtraBold, fontSize = 19.sp, color = Color.White
+                                            fontWeight = FontWeight.ExtraBold, fontSize = 17.sp, maxLines = 1, softWrap = false, color = Color.White
                                         )
                                         Spacer(Modifier.height(4.dp))
                                         StatusBadge(o.s("status"))
