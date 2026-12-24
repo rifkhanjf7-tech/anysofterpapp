@@ -5,6 +5,7 @@ package com.anysoft.erppro
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -64,6 +65,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -111,6 +114,7 @@ fun PosScreen() {
     var categories by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var categoryId by remember { mutableStateOf<Int?>(null) }
     var showOptions by remember { mutableStateOf(false) }
+    var cartExpanded by remember { mutableStateOf(true) }
     var search by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -909,19 +913,40 @@ fun PosScreen() {
                 Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
                     .padding(horizontal = 16.dp, vertical = 10.dp)
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                // Drag handle
+                Box(
+                    Modifier.align(Alignment.CenterHorizontally).width(44.dp).height(5.dp)
+                        .background(GreyLight, RoundedCornerShape(3.dp))
+                )
+                Spacer(Modifier.height(4.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                        .clickable { cartExpanded = !cartExpanded }
+                        .pointerInput(Unit) {
+                            detectVerticalDragGestures { _, dragAmount ->
+                                if (dragAmount > 24f) cartExpanded = false
+                                else if (dragAmount < -24f) cartExpanded = true
+                            }
+                        }
+                ) {
                     Text("Cart", fontWeight = FontWeight.ExtraBold, color = Ink, fontSize = 18.sp, maxLines = 1, softWrap = false)
                     Spacer(Modifier.width(6.dp))
                     Text(
                         "(${qty(cart.sumOf { it.qty })} items)", color = Blue, fontSize = 14.sp,
                         maxLines = 1, softWrap = false, modifier = Modifier.weight(1f)
                     )
-                    if (cart.isNotEmpty()) {
+                    Icon(
+                        if (cartExpanded) Icons.Filled.ExpandMore else Icons.Filled.ExpandLess,
+                        contentDescription = if (cartExpanded) "Collapse cart" else "Expand cart",
+                        tint = Blue, modifier = Modifier.size(24.dp)
+                    )
+                    if (cartExpanded && cart.isNotEmpty()) {
                         TextButton(onClick = { cart.clear() }) {
                             Text("Clear", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                         }
                     }
-                    TextButton(onClick = { showOptions = !showOptions }) {
+                    if (cartExpanded) TextButton(onClick = { showOptions = !showOptions }) {
                         Text("Options", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                         Icon(
                             if (showOptions) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
@@ -929,6 +954,7 @@ fun PosScreen() {
                         )
                     }
                 }
+                if (cartExpanded) {
                 if (cart.isEmpty()) {
                     Text(
                         "Cart is empty — tap a product or scan a barcode.",
@@ -937,7 +963,7 @@ fun PosScreen() {
                     )
                 } else {
                     LazyColumn(
-                        Modifier.fillMaxWidth().heightIn(max = 168.dp),
+                        Modifier.fillMaxWidth().heightIn(max = (LocalConfiguration.current.screenHeightDp * 0.45f).dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         items(cart.size) { idx ->
@@ -1007,6 +1033,7 @@ fun PosScreen() {
                 if (itemDiscounts > 0) KeyValue("Item discounts", "-${rs(itemDiscounts)}", Red)
                 if (orderDisc > 0) KeyValue("Bill discount", "-${rs(orderDisc)}", Red)
                 if (taxAmount > 0) KeyValue("$taxName ${qty(taxPercent)}%", "+${rs(taxAmount)}")
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Grand Total", fontWeight = FontWeight.ExtraBold, color = Ink, fontSize = 17.sp, maxLines = 1, softWrap = false, modifier = Modifier.weight(1f))
                     Text(rs(total), fontWeight = FontWeight.ExtraBold, color = Blue, fontSize = 18.sp, maxLines = 1, softWrap = false)
