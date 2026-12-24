@@ -219,7 +219,8 @@ private fun MainShell(onLogout: () -> Unit, onChangeServer: () -> Unit) {
     Scaffold(
         containerColor = Bg,
         topBar = {
-            TopAppBar(
+            // POS has its own design header (POS/New Sale + customer + Hold)
+            if (!(tab == "pos" && !showBack)) TopAppBar(
                 title = { Text(title, fontWeight = FontWeight.Bold, color = Color.White) },
                 navigationIcon = {
                     if (showBack) {

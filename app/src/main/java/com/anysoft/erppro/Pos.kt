@@ -5,6 +5,7 @@ package com.anysoft.erppro
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,6 +31,10 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.History
@@ -41,6 +46,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
@@ -101,6 +108,9 @@ fun todayIso(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()
 fun PosScreen() {
     var stage by remember { mutableStateOf(PosStage.PRODUCTS) }
     var products by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var categories by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var categoryId by remember { mutableStateOf<Int?>(null) }
+    var showOptions by remember { mutableStateOf(false) }
     var search by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -181,6 +191,7 @@ fun PosScreen() {
         try {
             val q = StringBuilder("products?page=1&per_page=60")
             if (search.isNotBlank()) q.append("&search=").append(enc(search.trim()))
+            categoryId?.let { q.append("&category_id=$it") }
             val data = Api.get(q.toString())
             products = jsonListOf(data).ifEmpty { (data as? JSONObject)?.arr("items") ?: emptyList() }
         } catch (e: Exception) {
@@ -190,7 +201,7 @@ fun PosScreen() {
         }
     }
 
-    LaunchedEffect(search) {
+    LaunchedEffect(search, categoryId) {
         delay(350)
         loadProducts()
     }
@@ -203,6 +214,16 @@ fun PosScreen() {
     }
 
     LaunchedEffect(Unit) {
+        try {
+            val cats = Api.get("categories")
+            categories = when (cats) {
+                is JSONArray -> cats.objects()
+                is JSONObject -> cats.arr("items")
+                else -> emptyList()
+            }
+        } catch (e: Exception) {
+            // category chips are optional
+        }
         banks = loadBanks()
         try {
             val cfg = objOf(Api.getRoute("pos/config"))
@@ -590,7 +611,7 @@ fun PosScreen() {
         idempotencyKey = UUID.randomUUID().toString()
         checkoutError = null
         showHeld = false
-        stage = PosStage.CART
+        stage = PosStage.PRODUCTS
         showMsg("Resumed ${draft.s("hold_ref") ?: "held bill"}", false)
         scope.launch { refreshHeldCount() }
     }
@@ -598,7 +619,352 @@ fun PosScreen() {
     BackHandler(enabled = stage != PosStage.PRODUCTS) {
         stage = when (stage) {
             PosStage.CART -> PosStage.PRODUCTS
-            PosStage.PAYMENT -> PosStage.CART
+            PosStage.PAYMENT -> PosStage.PRODUCTS
+            PosStage.SUCCESS -> PosStage.PRODUCTS
+            PosStage.PRODUCTS, PosStage.CART -> Column(Modifier.fillMaxSize()) {
+            // Header (design: POS / New Sale + customer chip + Hold)
+            Column(
+                Modifier.fillMaxWidth().background(Blue)
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        Modifier.size(42.dp).background(BlueLight, RoundedCornerShape(12.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Filled.ShoppingCart, contentDescription = null, tint = Blue, modifier = Modifier.size(23.dp))
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Column {
+                        Text("POS", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 21.sp, maxLines = 1, softWrap = false)
+                        Text("New Sale", color = BlueLight, fontSize = 12.sp, maxLines = 1, softWrap = false)
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Row(
+                        Modifier.weight(1f).height(46.dp)
+                            .background(Color.White.copy(alpha = 0.16f), RoundedCornerShape(23.dp))
+                            .clickable { showCustomerPicker = true }
+                            .padding(horizontal = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Filled.Person, contentDescription = null, tint = Color.White, modifier = Modifier.size(19.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            customerName, color = Color.White, fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Icon(Icons.Filled.ExpandMore, contentDescription = "Change customer", tint = Color.White, modifier = Modifier.size(18.dp))
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    OutlinedButton(
+                        onClick = { holdBill() },
+                        enabled = cart.isNotEmpty() && !holding,
+                        shape = RoundedCornerShape(23.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.7f)),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp),
+                        modifier = Modifier.height(46.dp)
+                    ) {
+                        if (holding) {
+                            CircularProgressIndicator(color = Color.White, modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        } else {
+                            Text("Hold", fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1, softWrap = false)
+                            Spacer(Modifier.width(4.dp))
+                            Icon(Icons.Filled.Pause, contentDescription = null, modifier = Modifier.size(16.dp))
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) {
+                        SearchField(search, { search = it }, "Search product, SKU, barcode")
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Button(
+                        onClick = { scanBarcode() },
+                        enabled = !scanning,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = BlueDark),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
+                        modifier = Modifier.size(56.dp)
+                    ) {
+                        if (scanning) {
+                            CircularProgressIndicator(color = Color.White, modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                        } else {
+                            Icon(Icons.Filled.QrCodeScanner, contentDescription = "Scan barcode", modifier = Modifier.size(26.dp))
+                        }
+                    }
+                }
+            }
+            if (categories.isNotEmpty()) {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        selected = categoryId == null,
+                        onClick = { categoryId = null },
+                        label = { Text("All", maxLines = 1, softWrap = false) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = Blue, selectedLabelColor = Color.White,
+                            containerColor = Color.White
+                        )
+                    )
+                    categories.forEach { cat ->
+                        FilterChip(
+                            selected = categoryId == cat.i("id"),
+                            onClick = { categoryId = cat.i("id") },
+                            label = { Text(cat.s("name") ?: "-", maxLines = 1, softWrap = false) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = Blue, selectedLabelColor = Color.White,
+                                containerColor = Color.White
+                            )
+                        )
+                    }
+                    FilterChip(
+                        selected = false,
+                        onClick = { showHeld = true },
+                        label = {
+                            Text(
+                                if (heldCount > 0) "Held bills ($heldCount)" else "Held bills",
+                                maxLines = 1, softWrap = false
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(containerColor = Color.White)
+                    )
+                }
+            } else {
+                Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                    TextButton(onClick = { showHeld = true }) {
+                        Icon(Icons.Filled.History, contentDescription = null, modifier = Modifier.size(17.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            if (heldCount > 0) "Held bills ($heldCount)" else "Held bills",
+                            fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false
+                        )
+                    }
+                }
+            }
+            if (message != null) {
+                Box(Modifier.padding(horizontal = 16.dp)) { MessageBanner(message, messageIsError) }
+                Spacer(Modifier.height(6.dp))
+            }
+            // Product grid
+            Box(Modifier.weight(1f).padding(horizontal = 16.dp)) {
+                Refreshable(onRefresh = { loadProducts() }) {
+                    when {
+                        loading && products.isEmpty() -> LoadingBox()
+                        error != null && products.isEmpty() ->
+                            ErrorBox(error!!) { scope.launch { loadProducts() } }
+                        products.isEmpty() -> LazyColumn(Modifier.fillMaxSize()) {
+                            item { EmptyBox("No products found") }
+                        }
+                        else -> LazyVerticalGrid(
+                            columns = GridCells.Fixed(2),
+                            modifier = Modifier.fillMaxSize(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 10.dp)
+                        ) {
+                            items(products.size) { idx ->
+                                val p = products[idx]
+                                val inCart = cart.filter { it.productId == p.i("id") }.sumOf { it.qty }
+                                AppCard(onClick = { addProduct(p) }) {
+                                    Column {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            NetworkImage(p.s("image_url"), 52.dp)
+                                            Spacer(Modifier.width(8.dp))
+                                            Column(Modifier.weight(1f)) {
+                                                if (addingId == p.i("id")) {
+                                                    CircularProgressIndicator(
+                                                        color = Blue, modifier = Modifier.size(18.dp), strokeWidth = 2.dp
+                                                    )
+                                                } else {
+                                                    Text(
+                                                        "● In stock: ${qty(p.d("stock"))}",
+                                                        color = if (p.d("stock") > 0) Green else Red,
+                                                        fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+                                                        maxLines = 1, softWrap = false
+                                                    )
+                                                }
+                                                if (inCart > 0) {
+                                                    Text(
+                                                        "In cart: ${qty(inCart)}", color = Blue,
+                                                        fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                                                        maxLines = 1, softWrap = false
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        Spacer(Modifier.height(7.dp))
+                                        Text(
+                                            p.s("name") ?: "-",
+                                            fontWeight = FontWeight.SemiBold, color = Ink,
+                                            maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 14.sp
+                                        )
+                                        Spacer(Modifier.height(5.dp))
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text(
+                                                rs(p.d("price")), fontWeight = FontWeight.ExtraBold,
+                                                color = Blue, fontSize = 15.sp, maxLines = 1, softWrap = false,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            Box(
+                                                Modifier.size(27.dp).background(Blue, RoundedCornerShape(8.dp)),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(Icons.Filled.Add, contentDescription = "Add", tint = Color.White, modifier = Modifier.size(17.dp))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            // Cart sheet — always visible (also after hold resume)
+            Column(
+                Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Cart", fontWeight = FontWeight.ExtraBold, color = Ink, fontSize = 18.sp, maxLines = 1, softWrap = false)
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        "(${qty(cart.sumOf { it.qty })} items)", color = Blue, fontSize = 14.sp,
+                        maxLines = 1, softWrap = false, modifier = Modifier.weight(1f)
+                    )
+                    if (cart.isNotEmpty()) {
+                        TextButton(onClick = { cart.clear() }) {
+                            Text("Clear", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                        }
+                    }
+                    TextButton(onClick = { showOptions = !showOptions }) {
+                        Text("Options", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                        Icon(
+                            if (showOptions) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                            contentDescription = null, modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+                if (cart.isEmpty()) {
+                    Text(
+                        "Cart is empty — tap a product or scan a barcode.",
+                        color = Grey, fontSize = 13.sp,
+                        modifier = Modifier.padding(vertical = 8.dp)
+                    )
+                } else {
+                    LazyColumn(
+                        Modifier.fillMaxWidth().heightIn(max = 168.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        items(cart.size) { idx ->
+                            CartLine(
+                                item = cart[idx],
+                                compact = true,
+                                onUpdate = { cart[idx] = it },
+                                onRemove = { cart.removeAt(idx) },
+                                onPickSerials = if (cart[idx].variantId != null) {
+                                    { serialPickerIndex = idx }
+                                } else null
+                            )
+                        }
+                    }
+                }
+                if (showOptions) {
+                    Column(
+                        Modifier.fillMaxWidth().heightIn(max = 300.dp).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Spacer(Modifier.height(4.dp))
+                        if (customerId == null) {
+                            Text("Walking customer (optional)", fontWeight = FontWeight.SemiBold, color = Ink, fontSize = 14.sp)
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Box(Modifier.weight(1f)) { FormField("Name", walkingName, { walkingName = it }) }
+                                Box(Modifier.weight(1f)) {
+                                    FormField(
+                                        "Phone", walkingPhone, { walkingPhone = it },
+                                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Phone
+                                    )
+                                }
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            if (salesmen.isNotEmpty()) {
+                                Box(Modifier.weight(1f)) {
+                                    IdDropdown(
+                                        "Salesman", salesmen, salesmanId,
+                                        onSelect = { salesmanId = it }, allowNone = false
+                                    )
+                                }
+                            }
+                            Box(Modifier.weight(1f)) {
+                                DateField("Sale date", saleDate, { saleDate = it })
+                            }
+                        }
+                        if (taxEnabledInConfig) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("$taxName ${qty(taxPercent)}%", fontWeight = FontWeight.SemiBold, color = Ink, fontSize = 14.sp)
+                                    Text("Add tax on top of the discounted total", color = Grey, fontSize = 12.sp)
+                                }
+                                Switch(checked = applyTax, onCheckedChange = { applyTax = it })
+                            }
+                        }
+                        DiscountInput(
+                            label = "Bill discount", type = billDiscountType, value = orderDiscount,
+                            onTypeChange = { billDiscountType = it },
+                            onValueChange = { orderDiscount = it }
+                        )
+                        FormField("Note", note, { note = it })
+                        Spacer(Modifier.height(2.dp))
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                KeyValue("Subtotal", rs(subtotal))
+                if (itemDiscounts > 0) KeyValue("Item discounts", "-${rs(itemDiscounts)}", Red)
+                if (orderDisc > 0) KeyValue("Bill discount", "-${rs(orderDisc)}", Red)
+                if (taxAmount > 0) KeyValue("$taxName ${qty(taxPercent)}%", "+${rs(taxAmount)}")
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Grand Total", fontWeight = FontWeight.ExtraBold, color = Ink, fontSize = 17.sp, maxLines = 1, softWrap = false, modifier = Modifier.weight(1f))
+                    Text(rs(total), fontWeight = FontWeight.ExtraBold, color = Blue, fontSize = 18.sp, maxLines = 1, softWrap = false)
+                }
+                Spacer(Modifier.height(10.dp))
+                Button(
+                    onClick = {
+                        if (payments.all { parseAmount(it.amount) <= 0 }) {
+                            payments.clear()
+                            payments.add(
+                                PaymentRow(
+                                    id = nextPaymentId++, method = 1,
+                                    amount = fmtInput(total), chequeDate = todayIso(),
+                                    bankId = banks.firstOrNull()?.first
+                                )
+                            )
+                        }
+                        checkoutError = null
+                        stage = PosStage.PAYMENT
+                    },
+                    enabled = cart.isNotEmpty(),
+                    modifier = Modifier.fillMaxWidth().height(56.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Green)
+                ) {
+                    Icon(Icons.Filled.Payments, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        "Payment  •  ${rs(total)}", fontWeight = FontWeight.Bold, fontSize = 16.sp,
+                        maxLines = 1, softWrap = false
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+            }
+        }
+
+        PosStage.PAYMENT -> PosStage.CART
             PosStage.SUCCESS -> PosStage.PRODUCTS
             PosStage.PRODUCTS -> PosStage.PRODUCTS
         }
@@ -1102,11 +1468,11 @@ fun PosScreen() {
             )
             Spacer(Modifier.height(8.dp))
             OutlinedButton(
-                onClick = { stage = PosStage.CART },
+                onClick = { stage = PosStage.PRODUCTS },
                 enabled = !checkoutLoading,
                 modifier = Modifier.fillMaxWidth().height(48.dp),
                 shape = RoundedCornerShape(14.dp)
-            ) { Text("Back to cart", fontWeight = FontWeight.Bold) }
+            ) { Text("Back to POS", fontWeight = FontWeight.Bold) }
             Spacer(Modifier.height(96.dp))
         }
 
@@ -1207,7 +1573,8 @@ fun CartLine(
     item: CartItem,
     onUpdate: (CartItem) -> Unit,
     onRemove: () -> Unit,
-    onPickSerials: (() -> Unit)? = null
+    onPickSerials: (() -> Unit)? = null,
+    compact: Boolean = false
 ) {
     var showEdit by remember { mutableStateOf(false) }
     if (showEdit) {
@@ -1255,6 +1622,66 @@ fun CartLine(
                 TextButton(onClick = { showEdit = false }) { Text("Cancel") }
             }
         )
+    }
+
+    if (compact) {
+        Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        item.displayName, fontWeight = FontWeight.SemiBold, color = Ink,
+                        fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        "${rs(item.unitPrice)} / pc" + when {
+                            item.discountAmount <= 0 -> ""
+                            item.discountType == "percent" ->
+                                "  •  ${qty(item.discountValue)}% off (-${rs(item.discountAmount)})"
+                            else -> "  •  discount ${rs(item.discountAmount)}"
+                        },
+                        color = Grey, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
+                    if (item.serials.isNotEmpty()) {
+                        Text(
+                            "S/N: " + item.serials.joinToString(", "),
+                            color = Green, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                QtyStepper(item.qty, { q ->
+                    if (q <= 0) onRemove() else onUpdate(
+                        item.copy(
+                            qty = q,
+                            serials = item.serials.take(q.toInt().coerceAtLeast(0)),
+                            serialIds = item.serialIds.take(q.toInt().coerceAtLeast(0))
+                        )
+                    )
+                })
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    rs(item.lineTotal), fontWeight = FontWeight.Bold, color = Ink, fontSize = 14.sp,
+                    maxLines = 1, softWrap = false
+                )
+                IconButton(onClick = { showEdit = true }, modifier = Modifier.size(34.dp)) {
+                    Icon(Icons.Filled.Edit, contentDescription = "Edit price/discount", tint = Blue, modifier = Modifier.size(18.dp))
+                }
+                IconButton(onClick = onRemove, modifier = Modifier.size(34.dp)) {
+                    Icon(Icons.Filled.Delete, contentDescription = "Remove", tint = Red, modifier = Modifier.size(18.dp))
+                }
+            }
+            if (onPickSerials != null) {
+                TextButton(onClick = onPickSerials, modifier = Modifier.height(34.dp)) {
+                    Icon(Icons.Filled.QrCodeScanner, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        "Serial / IMEI (${item.serials.size}/${qty(item.qty)})",
+                        fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1, softWrap = false
+                    )
+                }
+            }
+        }
+        return
     }
     AppCard {
         Column {
