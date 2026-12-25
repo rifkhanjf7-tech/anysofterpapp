@@ -2,6 +2,7 @@
 
 package com.anysoft.erppro
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -53,6 +54,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 
@@ -66,15 +68,13 @@ private fun AuthShell(title: String, subtitle: String, content: @Composable () -
             .padding(20.dp),
         verticalArrangement = Arrangement.Center
     ) {
-        Box(
-            Modifier
-                .size(72.dp)
-                .background(Color.White, RoundedCornerShape(20.dp))
-                .align(Alignment.CenterHorizontally),
-            contentAlignment = Alignment.Center
-        ) {
-            Text("A", color = Blue, fontWeight = FontWeight.ExtraBold, fontSize = 38.sp)
-        }
+        Image(
+            painter = painterResource(R.drawable.anysoft_erp_logo),
+            contentDescription = "Anysoft ERP logo",
+            modifier = Modifier.size(104.dp)
+                .background(Color.White, androidx.compose.foundation.shape.CircleShape)
+                .align(Alignment.CenterHorizontally)
+        )
         Spacer(Modifier.height(16.dp))
         Text(
             "Anysoft ERP",

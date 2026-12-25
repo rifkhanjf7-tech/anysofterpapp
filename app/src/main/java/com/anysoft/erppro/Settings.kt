@@ -93,6 +93,38 @@ fun SettingsScreen(onChangeServer: () -> Unit, onLogout: () -> Unit) {
         if (message != null) {
             item { MessageBanner(message, messageIsError) }
         }
+        item { SectionTitle("Store / Website URL") }
+        item {
+            AppCard {
+                Column {
+                    Text(
+                        "WhatsApp product share link base. Example: store.anysoft.lk or erp.anysoft.lk/mobileworld",
+                        color = Grey, fontSize = 13.sp
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = storeWebsite,
+                        onValueChange = { storeWebsite = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Store / Website URL") },
+                        placeholder = { Text("store.anysoft.lk") },
+                        singleLine = true,
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp)
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Button(
+                        onClick = {
+                            Prefs.storeWebsite = storeWebsite
+                            storeWebsite = Prefs.storeWebsite
+                            message = "Store website saved: ${Prefs.storeWebsite}"
+                            messageIsError = false
+                        },
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Blue)
+                    ) { Text("Save website URL", fontWeight = FontWeight.Bold) }
+                }
+            }
+        }
         item { SectionTitle("Thermal printer (58mm)") }
         item {
             AppCard {
@@ -190,38 +222,6 @@ fun SettingsScreen(onChangeServer: () -> Unit, onLogout: () -> Unit) {
                             Icon(Icons.Filled.CheckCircle, contentDescription = "Selected", tint = Green)
                         }
                     }
-                }
-            }
-        }
-        item { SectionTitle("Store / Website URL") }
-        item {
-            AppCard {
-                Column {
-                    Text(
-                        "WhatsApp product share link base. Example: store.anysoft.lk or erp.anysoft.lk/mobileworld",
-                        color = Grey, fontSize = 13.sp
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    OutlinedTextField(
-                        value = storeWebsite,
-                        onValueChange = { storeWebsite = it },
-                        modifier = Modifier.fillMaxWidth(),
-                        label = { Text("Store / Website URL") },
-                        placeholder = { Text("store.anysoft.lk") },
-                        singleLine = true,
-                        shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp)
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    Button(
-                        onClick = {
-                            Prefs.storeWebsite = storeWebsite
-                            storeWebsite = Prefs.storeWebsite
-                            message = "Store website saved: ${Prefs.storeWebsite}"
-                            messageIsError = false
-                        },
-                        modifier = Modifier.fillMaxWidth().height(48.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = Blue)
-                    ) { Text("Save website URL", fontWeight = FontWeight.Bold) }
                 }
             }
         }

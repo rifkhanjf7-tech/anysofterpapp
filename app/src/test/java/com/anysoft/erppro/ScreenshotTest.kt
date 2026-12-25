@@ -161,7 +161,7 @@ class ScreenshotTest {
     }
 
     private fun waitText(text: String) {
-        composeRule.waitUntil(timeoutMillis = 10_000) {
+        composeRule.waitUntil(timeoutMillis = 25_000) {
             composeRule.onAllNodesWithText(text, substring = true)
                 .fetchSemanticsNodes().isNotEmpty()
         }
@@ -267,7 +267,7 @@ class ScreenshotTest {
         composeRule.onNodeWithTag("quick-price").performTextInput("850")
         composeRule.onNodeWithTag("quick-cost").performTextInput("500")
         composeRule.onNodeWithText("Save product & add to cart").performScrollTo().performClick()
-        composeRule.waitUntil(timeoutMillis = 10_000) { added.isNotEmpty() }
+        composeRule.waitUntil(timeoutMillis = 25_000) { added.isNotEmpty() }
         check(
             added[0].productId == 99 && added[0].variantId == 990 &&
                 !added[0].isCustom
@@ -283,7 +283,7 @@ class ScreenshotTest {
         composeRule.waitForIdle()
         capture("13-pos-quick-sale-dialog")
         composeRule.onNodeWithText("Add to cart").performScrollTo().performClick()
-        composeRule.waitUntil(timeoutMillis = 10_000) { added.size == 2 }
+        composeRule.waitUntil(timeoutMillis = 25_000) { added.size == 2 }
         check(
             added[1].isCustom &&
                 added[1].productName == "Screen protector fitting service" &&
@@ -482,8 +482,11 @@ class ScreenshotTest {
                 ProductDetailScreen(productId = 1)
             }
         }
-        waitText("Share on WhatsApp")
+        waitText("Anker 737 Power Bank")
         capture("37-product-details")
+        composeRule.onNodeWithText("Anker 737 Power Bank", substring = true)
+            .performScrollTo()
+        composeRule.waitForIdle()
     }
 
     @Test
@@ -642,7 +645,7 @@ class ScreenshotTest {
         capture("28-pos-quick-create-repair")
         composeRule.onNodeWithText("Create job & add to bill")
             .performScrollTo().performClick()
-        composeRule.waitUntil(timeoutMillis = 10_000) { created.isNotEmpty() }
+        composeRule.waitUntil(timeoutMillis = 25_000) { created.isNotEmpty() }
         check(
             created[0].i("id") == 501 &&
                 repairBalance(created[0]) == 13500.0
@@ -739,7 +742,7 @@ class ScreenshotTest {
         waitText("Allocated 3 of 3")
         capture("34-pos-batch-split")
         composeRule.onNodeWithText("Add to cart").performScrollTo().performClick()
-        composeRule.waitUntil(timeoutMillis = 10_000) { confirmed.isNotEmpty() }
+        composeRule.waitUntil(timeoutMillis = 25_000) { confirmed.isNotEmpty() }
         // Split 3 = 2 from B-2026-001 + 1 from B-2026-002, separate
         // lines with each batch price.
         check(

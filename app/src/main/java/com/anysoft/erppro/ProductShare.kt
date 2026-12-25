@@ -441,8 +441,8 @@ fun renderProductShareCard(
     canvas.drawCircle(bar.left + 500f, bar.centerY(), 34f, fill(android.graphics.Color.rgb(37, 211, 102)))
     val wa = paint(34f, white, bold = true)
     canvas.drawText("✆", bar.left + 500f - wa.measureText("✆") / 2f, bar.centerY() + 12f, wa)
-    canvas.drawText("+94 75 456 7774", bar.left + 548f, bar.centerY() + 13f, paint(36f, white, bold = true))
-    val shop = RectF(bar.right - 218f, bar.centerY() - 34f, bar.right - 26f, bar.centerY() + 34f)
+    canvas.drawText("+94 75 456 7774", bar.left + 544f, bar.centerY() + 12f, paint(31f, white, bold = true))
+    val shop = RectF(bar.right - 196f, bar.centerY() - 34f, bar.right - 26f, bar.centerY() + 34f)
     canvas.drawRoundRect(shop, 34f, 34f, fill(gold))
     canvas.drawText("SHOP NOW ›", shop.left + 26f, shop.centerY() + 11f, paint(28f, ink, bold = true))
     y = bar.bottom + 18f

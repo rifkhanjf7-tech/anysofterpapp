@@ -2,5 +2,5 @@
 <resources>
     <color name="anysoft_blue">#0B63E5</color>
     <color name="anysoft_blue_dark">#084AAD</color>
-    <color name="ic_launcher_background">#000000</color>
+    <color name="ic_launcher_background">#FFFFFF</color>
 </resources>
