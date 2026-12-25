@@ -1078,6 +1078,8 @@ class ScreenshotTest {
                 ) else JSONObject().put("batches", JSONArray())
             }
             route == "pos/drafts" -> JSONArray()
+                .put(JSONObject().put("id", 1).put("hold_ref", "HOLD-001").put("grand_total", 1500.0))
+                .put(JSONObject().put("id", 2).put("hold_ref", "HOLD-002").put("grand_total", 2500.0))
             route == "banks" -> JSONArray()
                 .put(JSONObject().put("id", 1).put("name", "HNB"))
                 .put(JSONObject().put("id", 2).put("name", "Commercial Bank"))

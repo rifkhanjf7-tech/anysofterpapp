@@ -2,6 +2,8 @@
 
 package com.anysoft.erppro
 
+import androidx.compose.foundation.shape.CircleShape
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -1366,6 +1368,36 @@ fun PosScreen() {
                             containerColor = Color.White
                         )
                     )
+                    // Held Bills sits right next to Quick Add, count badge.
+                Box {
+                    FilterChip(
+                        selected = heldCount > 0,
+                        onClick = { showHeld = true },
+                        label = { Text("Held Bills", maxLines = 1, softWrap = false) },
+                        leadingIcon = {
+                            Icon(Icons.Filled.PauseCircle, contentDescription = null,
+                                modifier = Modifier.size(16.dp))
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = AmberLight, selectedLabelColor = Amber,
+                            selectedLeadingIconColor = Amber,
+                            containerColor = Color.White
+                        )
+                    )
+                    if (heldCount > 0) {
+                        Box(
+                            Modifier.align(Alignment.TopEnd)
+                                .size(20.dp)
+                                .background(Red, CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                heldCount.toString(), color = Color.White,
+                                fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1
+                            )
+                        }
+                    }
+                }
                 } else {
                     FilterChip(
                         selected = true,
@@ -1383,6 +1415,36 @@ fun PosScreen() {
                             containerColor = Color.White
                         )
                     )
+                // Held Bills sits right next to Quick Add, count badge.
+                Box {
+                    FilterChip(
+                        selected = heldCount > 0,
+                        onClick = { showHeld = true },
+                        label = { Text("Held Bills", maxLines = 1, softWrap = false) },
+                        leadingIcon = {
+                            Icon(Icons.Filled.PauseCircle, contentDescription = null,
+                                modifier = Modifier.size(16.dp))
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = AmberLight, selectedLabelColor = Amber,
+                            selectedLeadingIconColor = Amber,
+                            containerColor = Color.White
+                        )
+                    )
+                    if (heldCount > 0) {
+                        Box(
+                            Modifier.align(Alignment.TopEnd)
+                                .size(20.dp)
+                                .background(Red, CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                heldCount.toString(), color = Color.White,
+                                fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1
+                            )
+                        }
+                    }
+                }
                     FilterChip(
                         selected = categoryId == null,
                         onClick = { categoryId = null },
@@ -1406,17 +1468,6 @@ fun PosScreen() {
                         )
                     }
                 }
-                FilterChip(
-                    selected = false,
-                    onClick = { showHeld = true },
-                    label = {
-                        Text(
-                            if (heldCount > 0) "Held bills ($heldCount)" else "Held bills",
-                            maxLines = 1, softWrap = false
-                        )
-                    },
-                    colors = FilterChipDefaults.filterChipColors(containerColor = Color.White)
-                )
             }
             Spacer(Modifier.height(6.dp))
             if (message != null) {
