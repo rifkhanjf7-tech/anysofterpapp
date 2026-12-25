@@ -2,6 +2,13 @@
 
 package com.anysoft.erppro
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
@@ -39,7 +47,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
+import java.io.File
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
@@ -91,6 +102,23 @@ fun ManageScreen(kind: String) {
             mutableStateOf(editing?.let { displayName(it) } ?: "")
         }
         var formError by remember { mutableStateOf<String?>(null) }
+        var pickedBitmap by remember(editing?.i("id")) { mutableStateOf<Bitmap?>(null) }
+        val context = LocalContext.current
+        fun onPicked(uri: Uri?) {
+            if (uri == null) return
+            try {
+                context.contentResolver.openInputStream(uri)?.use {
+                    pickedBitmap = BitmapFactory.decodeStream(it)
+                }
+            } catch (e: Exception) { formError = "Could not read that image." }
+        }
+        val galleryLauncher = rememberLauncherForActivityResult(
+            ActivityResultContracts.PickVisualMedia()
+        ) { uri -> onPicked(uri) }
+        var cameraUri by remember { mutableStateOf<Uri?>(null) }
+        val cameraLauncher = rememberLauncherForActivityResult(GrantedTakePicture()) { ok ->
+            if (ok) onPicked(cameraUri)
+        }
         AlertDialog(
             onDismissRequest = { if (!busy) showForm = false },
             title = {
@@ -102,6 +130,33 @@ fun ManageScreen(kind: String) {
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     FormField("$singular name *", formName, { formName = it })
+                    if (kind == "brands") {
+                        ImagePickerRow(
+                            pickedBitmap = pickedBitmap,
+                            existingImageUrl = editing?.s("image_url"),
+                            removed = false,
+                            onGallery = {
+                                galleryLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            },
+                            onCamera = {
+                                try {
+                                    val dir = File(context.cacheDir, "images").apply { mkdirs() }
+                                    val file = File(dir, "brand_${System.currentTimeMillis()}.jpg")
+                                    file.createNewFile()
+                                    val uri = FileProvider.getUriForFile(
+                                        context, context.packageName + ".fileprovider", file
+                                    )
+                                    cameraUri = uri
+                                    cameraLauncher.launch(uri)
+                                } catch (e: Exception) {
+                                    formError = "Camera app could not open. Use Gallery instead."
+                                }
+                            },
+                            onRemove = { pickedBitmap = null }
+                        )
+                    }
                     if (formError != null) MessageBanner(formError, isError = true)
                 }
             },
@@ -122,8 +177,19 @@ fun ManageScreen(kind: String) {
                                     "units" -> body.put("unit_name", formName.trim())
                                 }
                                 val target = editing
-                                if (target == null) Api.postRoute(kind, body)
-                                else Api.putRoute("$kind/${target.i("id")}", body)
+                                val savedId = if (target == null) {
+                                    objOf(Api.postRoute(kind, body)).i("id")
+                                } else {
+                                    Api.putRoute("$kind/${target.i("id")}", body)
+                                    target.i("id")
+                                }
+                                if (kind == "brands" && pickedBitmap != null && savedId > 0) {
+                                    Api.uploadImageRoute(
+                                        "brands/$savedId/image",
+                                        bitmapJpegBytes(pickedBitmap!!),
+                                        "brand.jpg", "image/jpeg"
+                                    )
+                                }
                                 showForm = false
                                 editing = null
                                 message = "$singular saved."
@@ -202,6 +268,28 @@ fun ManageScreen(kind: String) {
                             val row = rows[idx]
                             AppCard {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (kind == "brands") {
+                                        val img = row.s("image_url")
+                                        if (!img.isNullOrBlank()) {
+                                            NetworkImageFill(
+                                                img,
+                                                Modifier.size(48.dp)
+                                                    .background(Color(0xFFE8F1FE), RoundedCornerShape(10.dp))
+                                            )
+                                        } else {
+                                            Box(
+                                                Modifier.size(48.dp)
+                                                    .background(Color(0xFFE8F1FE), RoundedCornerShape(10.dp)),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text(
+                                                    displayName(row).take(1).uppercase(),
+                                                    color = Blue, fontWeight = FontWeight.Bold
+                                                )
+                                            }
+                                        }
+                                        Spacer(Modifier.width(12.dp))
+                                    }
                                     Column(Modifier.weight(1f)) {
                                         Text(
                                             displayName(row),

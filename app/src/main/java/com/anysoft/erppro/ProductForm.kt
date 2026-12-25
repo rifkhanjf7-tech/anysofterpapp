@@ -112,7 +112,7 @@ suspend fun loadLookup(route: String, vararg nameKeys: String): List<Pair<Int, S
  * + ClipData on the intent; the manifest <queries> entry is also required
  * on Android 11+ for IMAGE_CAPTURE to resolve at all.
  */
-private class GrantedTakePicture : ActivityResultContracts.TakePicture() {
+internal class GrantedTakePicture : ActivityResultContracts.TakePicture() {
     override fun createIntent(context: Context, input: Uri): Intent =
         super.createIntent(context, input).apply {
             clipData = ClipData.newRawUri("product photo", input)
@@ -264,12 +264,28 @@ fun ProductFormScreen(productId: Int?, onSaved: () -> Unit) {
         }
     }
 
+    /** Shared: JPEG bytes scaled to max 1000px longest side, quality 85. */
+internal fun bitmapJpegBytes(bmp: android.graphics.Bitmap): ByteArray {
+    val longest = maxOf(bmp.width, bmp.height)
+    val scale = if (longest > 1000) 1000f / longest else 1f
+    val scaled = if (scale < 1f) android.graphics.Bitmap.createScaledBitmap(
+        bmp, maxOf(1, (bmp.width * scale).toInt()), maxOf(1, (bmp.height * scale).toInt()), true
+    ) else bmp
+    val out = java.io.ByteArrayOutputStream()
+    scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, out)
+    return out.toByteArray()
+}
+
     /** Bitmap as JPEG bytes, scaled to max 1000px like the web upload. */
     fun bitmapJpeg(bmp: Bitmap): ByteArray {
-        val scale = if (bmp.width > 1000) 1000f / bmp.width else 1f
+        val longest = maxOf(bmp.width, bmp.height)
+        val scale = if (longest > 1000) 1000f / longest else 1f
         val scaled = if (scale < 1f) {
             Bitmap.createScaledBitmap(
-                bmp, 1000, maxOf(1, (bmp.height * scale).toInt()), true
+                bmp,
+                maxOf(1, (bmp.width * scale).toInt()),
+                maxOf(1, (bmp.height * scale).toInt()),
+                true
             )
         } else bmp
         val out = ByteArrayOutputStream()
