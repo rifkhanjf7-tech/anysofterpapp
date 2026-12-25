@@ -46,6 +46,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -81,6 +82,7 @@ private fun AuthShell(title: String, subtitle: String, content: @Composable () -
             painter = painterResource(R.drawable.anysoft_erp_logo),
             contentDescription = "Anysoft ERP logo",
             modifier = Modifier.size(104.dp)
+                .clip(androidx.compose.foundation.shape.CircleShape)
                 .background(Color.White, androidx.compose.foundation.shape.CircleShape)
                 .align(Alignment.CenterHorizontally)
         )
