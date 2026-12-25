@@ -334,11 +334,12 @@ fun VariantPickerDialog(
 @Composable
 fun CustomerPickerDialog(
     onPick: (Int?, String, String?, String?, String?) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    previewRows: List<JSONObject>? = null
 ) {
     var search by remember { mutableStateOf("") }
-    var rows by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
-    var loading by remember { mutableStateOf(true) }
+    var rows by remember { mutableStateOf(previewRows ?: emptyList()) }
+    var loading by remember { mutableStateOf(previewRows == null) }
     var error by remember { mutableStateOf<String?>(null) }
     var showQuickAdd by remember { mutableStateOf(false) }
     var newName by remember { mutableStateOf("") }

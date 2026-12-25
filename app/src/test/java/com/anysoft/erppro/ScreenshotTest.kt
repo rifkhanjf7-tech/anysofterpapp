@@ -495,7 +495,13 @@ class ScreenshotTest {
     fun customerPickerWalkIn() {
         composeRule.setContent {
             Shell("POS", "pos") {
-                CustomerPickerDialog(onPick = { _, _, _, _, _ -> }, onDismiss = {})
+                CustomerPickerDialog(
+                    onPick = { _, _, _, _, _ -> }, onDismiss = {},
+                    previewRows = listOf(
+                        org.json.JSONObject("""{"id":1,"name":"Mohamed Rifkhan","phone":"0771234567","address":"Mawanella","email":""}"""),
+                        org.json.JSONObject("""{"id":2,"name":"Walk-in Customer","phone":"0754567774"}""")
+                    )
+                )
             }
         }
         waitText("Walk-in / New customer")
