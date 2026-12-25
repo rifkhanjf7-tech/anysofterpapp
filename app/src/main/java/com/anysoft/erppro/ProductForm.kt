@@ -175,6 +175,18 @@ internal fun ImagePickerRow(
     }
 }
 
+/** Shared: JPEG bytes scaled to max 1000px longest side, quality 85. */
+internal fun bitmapJpegBytes(bmp: android.graphics.Bitmap): ByteArray {
+    val longest = maxOf(bmp.width, bmp.height)
+    val scale = if (longest > 1000) 1000f / longest else 1f
+    val scaled = if (scale < 1f) android.graphics.Bitmap.createScaledBitmap(
+        bmp, maxOf(1, (bmp.width * scale).toInt()), maxOf(1, (bmp.height * scale).toInt()), true
+    ) else bmp
+    val out = java.io.ByteArrayOutputStream()
+    scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, out)
+    return out.toByteArray()
+}
+
 @Composable
 fun ProductFormScreen(productId: Int?, onSaved: () -> Unit) {
     var loading by remember { mutableStateOf(productId != null) }
@@ -264,17 +276,6 @@ fun ProductFormScreen(productId: Int?, onSaved: () -> Unit) {
         }
     }
 
-    /** Shared: JPEG bytes scaled to max 1000px longest side, quality 85. */
-internal fun bitmapJpegBytes(bmp: android.graphics.Bitmap): ByteArray {
-    val longest = maxOf(bmp.width, bmp.height)
-    val scale = if (longest > 1000) 1000f / longest else 1f
-    val scaled = if (scale < 1f) android.graphics.Bitmap.createScaledBitmap(
-        bmp, maxOf(1, (bmp.width * scale).toInt()), maxOf(1, (bmp.height * scale).toInt()), true
-    ) else bmp
-    val out = java.io.ByteArrayOutputStream()
-    scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, out)
-    return out.toByteArray()
-}
 
     /** Bitmap as JPEG bytes, scaled to max 1000px like the web upload. */
     fun bitmapJpeg(bmp: Bitmap): ByteArray {
