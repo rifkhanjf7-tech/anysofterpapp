@@ -474,6 +474,35 @@ class ScreenshotTest {
         capture("24-invoice-share-image")
     }
 
+
+    @Test
+    fun productDetailsCarouselShare() {
+        composeRule.setContent {
+            Shell("Product Details", "products", back = true) {
+                ProductDetailScreen(productId = 1)
+            }
+        }
+        waitText("Share on WhatsApp")
+        capture("37-product-details")
+    }
+
+    @Test
+    fun productShareCard() {
+        val doc = productDetail(1)
+        composeRule.setContent {
+            Shell("Share Card", "products", back = true) {
+                androidx.compose.foundation.Image(
+                    bitmap = renderProductShareCard(doc, null, listOf(null, null, null), null).asImageBitmap(),
+                    contentDescription = "Product share card",
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = androidx.compose.ui.layout.ContentScale.Fit
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        capture("38-product-share-card")
+    }
+
     @Test
     fun purchaseProductSuggestions() {
         composeRule.setContent {
@@ -755,14 +784,20 @@ class ScreenshotTest {
             .put("category_id", 1).put("brand_id", 1).put("unit_id", 1)
             .put("weight_kg", 0.64).put("height_cm", 15.5).put("width_cm", 5.5).put("length_cm", 5.5)
             .put(
-                "variants", JSONArray().put(
-                    JSONObject()
-                        .put("id", id * 10).put("variant_name", "Standard")
+                "variants", JSONArray()
+                    .put(JSONObject().put("id", id * 10).put("variant_name", "Stainless Steel")
                         .put("sku", p.optString("sku")).put("barcode", p.optString("sku"))
                         .put("price", p.optDouble("price")).put("selling_price", p.optDouble("price"))
                         .put("cost_price", p.optDouble("price") * 0.8)
-                        .put("stock", p.optInt("stock")).put("warranty_days", 365)
-                )
+                        .put("stock", p.optInt("stock")).put("warranty_days", 365))
+                    .put(JSONObject().put("id", id * 10 + 1).put("variant_name", "Midnight Black")
+                        .put("sku", p.optString("sku") + "-B").put("barcode", p.optString("sku") + "-B")
+                        .put("price", p.optDouble("price")).put("selling_price", p.optDouble("price"))
+                        .put("stock", 9).put("warranty_days", 365))
+                    .put(JSONObject().put("id", id * 10 + 2).put("variant_name", "Silver / Beige")
+                        .put("sku", p.optString("sku") + "-S").put("barcode", p.optString("sku") + "-S")
+                        .put("price", p.optDouble("price") + 1500).put("selling_price", p.optDouble("price") + 1500)
+                        .put("stock", 6).put("warranty_days", 365))
             )
             .put("serials", JSONArray()).put("batches", JSONArray())
             .put("image_items", JSONArray())

@@ -415,6 +415,33 @@ fun NetworkImage(url: String?, size: Dp = 56.dp, corner: Dp = 12.dp) {
 }
 
 @Composable
+fun NetworkImageFill(url: String?, modifier: Modifier = Modifier, crop: Boolean = true) {
+    var bitmap by remember(url) { mutableStateOf(url?.let { bitmapCache[it] }) }
+    LaunchedEffect(url) {
+        if (url.isNullOrBlank() || bitmap != null) return@LaunchedEffect
+        bitmap = withContext(Dispatchers.IO) {
+            try {
+                val req = Request.Builder().url(url).build()
+                Api.client.newCall(req).execute().use { resp ->
+                    val bytes = resp.body?.bytes() ?: return@use null
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                }?.also { bitmapCache[url] = it }
+            } catch (e: Exception) { null }
+        }
+    }
+    Box(modifier.background(BlueLight), contentAlignment = Alignment.Center) {
+        val bmp = bitmap
+        if (bmp != null) {
+            Image(bitmap = bmp.asImageBitmap(), contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = if (crop) ContentScale.Crop else ContentScale.Fit)
+        } else {
+            Icon(Icons.Filled.Image, contentDescription = null, tint = Blue, modifier = Modifier.size(48.dp))
+        }
+    }
+}
+
+@Composable
 fun AvatarCircle(name: String?, size: Dp = 46.dp) {
     val initial = name?.trim()?.firstOrNull()?.uppercase() ?: "?"
     Box(

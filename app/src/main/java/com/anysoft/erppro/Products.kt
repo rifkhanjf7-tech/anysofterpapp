@@ -322,11 +322,11 @@ fun ProductDetailScreen(
                             )
                         }
                     }
+                    item { ProductGalleryCarousel(p) }
                     item {
                         AppCard {
                             Column {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    NetworkImage(p.s("image_url"), 84.dp, 16.dp)
                                     Spacer(Modifier.width(14.dp))
                                     Column(Modifier.weight(1f)) {
                                         Text(p.s("name") ?: "-", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = Ink)
@@ -379,6 +379,7 @@ fun ProductDetailScreen(
                             }
                         }
                     }
+                    item { ProductWhatsAppShare(p) }
                     val images = p.strArr("images")
                     if (images.size > 1) {
                         item {
