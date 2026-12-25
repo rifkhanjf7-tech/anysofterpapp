@@ -525,6 +525,57 @@ class ScreenshotTest {
         capture("38-product-share-card")
     }
 
+
+    @Test
+    fun productShareCardOneVariant() {
+        val base = productDetail(1)
+        val one = JSONObject(base.toString())
+            .put("name", "Anker 65W GaNPrime 3-Port Fast Wall Charger")
+            .put("price", 22000.0)
+            .put("variants", JSONArray().put(
+                JSONObject().put("id", 11).put("variant_name", "Standard")
+                    .put("price", 22000.0).put("selling_price", 22000.0).put("stock", 41)
+            ))
+            .put("store", JSONObject()
+                .put("store_name", "Anysoft")
+                .put("site_tagline", "Sri Lanka's Premier Technology Destination - 100% Genuine")
+                .put("website_url", "store.anysoft.lk"))
+        composeRule.setContent {
+            Shell("Share Card", "products", back = true) {
+                androidx.compose.foundation.Image(
+                    bitmap = renderProductShareCard(one, null, listOf(null), null).asImageBitmap(),
+                    contentDescription = "Product share card one variant",
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = androidx.compose.ui.layout.ContentScale.Fit
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        capture("40-product-share-card-1-variant")
+    }
+
+    @Test
+    fun productShareCardManyVariants() {
+        val doc = productDetail(1).put(
+            "store", JSONObject()
+                .put("store_name", "Anysoft")
+                .put("site_tagline", "Technologies")
+                .put("website_url", "store.anysoft.lk")
+        )
+        composeRule.setContent {
+            Shell("Share Card", "products", back = true) {
+                androidx.compose.foundation.Image(
+                    bitmap = renderProductShareCard(doc, null, listOf(null, null, null), null).asImageBitmap(),
+                    contentDescription = "Product share card many variants",
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = androidx.compose.ui.layout.ContentScale.Fit
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        capture("41-product-share-card-many-variants")
+    }
+
     @Test
     fun purchaseProductSuggestions() {
         composeRule.setContent {

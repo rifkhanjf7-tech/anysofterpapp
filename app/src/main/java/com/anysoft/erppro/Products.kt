@@ -323,6 +323,7 @@ fun ProductDetailScreen(
                         }
                     }
                     item { ProductGalleryCarousel(p) }
+                    item { ProductWhatsAppShareButton(p) }
                     item {
                         AppCard {
                             Column {
