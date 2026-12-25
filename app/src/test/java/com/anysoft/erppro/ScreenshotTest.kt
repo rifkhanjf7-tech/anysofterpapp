@@ -201,7 +201,9 @@ class ScreenshotTest {
         // Add a product -> cart expanded with the item row visible
         composeRule.onAllNodesWithText("Anker 737 Power Bank", substring = true)[0]
             .performClick()
-        // Multi-batch variant: batch picker first (Auto FIFO preselected)
+        // Multi-variant product: pick variant, then batch picker
+        waitText("Stainless Steel")
+        composeRule.onNodeWithText("Stainless Steel").performClick()
         waitText("Select batch")
         composeRule.onNodeWithText("Add to cart").performClick()
         waitText("Serial / IMEI")
@@ -679,6 +681,8 @@ class ScreenshotTest {
         waitText("Anker 737 Power Bank")
         composeRule.onAllNodesWithText("Anker 737 Power Bank", substring = true)[0]
             .performClick()
+        waitText("Stainless Steel")
+        composeRule.onNodeWithText("Stainless Steel").performClick()
         waitText("Select batch")
         waitText("Auto FIFO")
         waitText("B-2026-001")
