@@ -813,9 +813,12 @@ class ScreenshotTest {
         )
         .put(
             "store", JSONObject()
-                .put("store_name", "Anysoft Technologies")
-                .put("address", "Blue Water Complex, Mawanella")
-                .put("phone", "+94 75 456 7774").put("email", "anysoftgsm@gmail.com")
+                // Long demo store name: regression check that the INVOICE
+                // badge never overlaps the wrapped store name (v2.6).
+                .put("store_name", "Anysoft Tech Hub - Flagship Technology Store")
+                .put("address", "No. 450, Galle Road, Colombo 03, Sri Lanka")
+                .put("phone", "+94 77 123 4567 / +94 11 258 9012")
+                .put("email", "sales@anysoft.lk")
                 .put("invoice_footer_msg", "Thank you for shopping with us! Please come again.")
         )
         .put(

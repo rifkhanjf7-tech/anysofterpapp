@@ -6,6 +6,10 @@ import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.LinearGradient
+import android.graphics.Rect
+import android.graphics.Shader
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
@@ -48,6 +52,13 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.qrcode.QRCodeWriter
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.Request
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
@@ -81,7 +92,8 @@ data class InvoiceDoc(
     val total: Double,
     val paid: Double? = null,
     val due: Double = 0.0,
-    val validUntil: String? = null
+    val validUntil: String? = null,
+    val logoUrl: String? = null
 )
 
 private fun storeField(o: JSONObject, vararg keys: String): String? {
@@ -166,6 +178,7 @@ fun invoiceDocFromSale(sale: JSONObject): InvoiceDoc {
         storePhone = storeField(sale, "store_phone", "phone"),
         storeEmail = storeField(sale, "store_email", "email"),
         footer = storeField(sale, "invoice_footer_msg", "invoice_footer", "footer"),
+        logoUrl = storeField(sale, "logo_url", "store_logo", "logo", "logo_path"),
         docNoLabel = "Invoice No",
         docNo = sale.s("invoice_no") ?: "#${sale.i("id")}",
         dateText = prettyDateTime(sale.s("invoice_date") ?: sale.s("created_at")),
@@ -209,6 +222,7 @@ fun invoiceDocFromQuotation(q: JSONObject): InvoiceDoc {
         storePhone = storeField(q, "store_phone", "phone"),
         storeEmail = storeField(q, "store_email", "email"),
         footer = storeField(q, "invoice_footer_msg", "invoice_footer", "footer"),
+        logoUrl = storeField(q, "logo_url", "store_logo", "logo", "logo_path"),
         docNoLabel = "Quotation No",
         docNo = q.s("quotation_no") ?: q.s("quote_no") ?: "#${q.i("id")}",
         dateText = prettyDateTime(q.s("created_at")),
@@ -226,8 +240,27 @@ fun invoiceDocFromQuotation(q: JSONObject): InvoiceDoc {
 // ------------------------------------------------------------------ render
 
 private fun wrapText(text: String, paint: Paint, maxWidth: Float): List<String> {
-    val words = text.split(Regex("\\s+")).filter { it.isNotEmpty() }
-    if (words.isEmpty()) return listOf("")
+    val rawWords = text.split(Regex("\\s+")).filter { it.isNotEmpty() }
+    if (rawWords.isEmpty()) return listOf("")
+    // Hard-break a single word that is wider than the available column so
+    // wrapped text can never run underneath neighbouring header elements.
+    val words = rawWords.flatMap { word ->
+        if (paint.measureText(word) <= maxWidth) {
+            listOf(word)
+        } else {
+            val parts = mutableListOf<String>()
+            var rest = word
+            while (rest.isNotEmpty()) {
+                var end = rest.length
+                while (end > 1 && paint.measureText(rest.substring(0, end)) > maxWidth) {
+                    end--
+                }
+                parts.add(rest.substring(0, end))
+                rest = rest.substring(end)
+            }
+            parts
+        }
+    }
     val lines = mutableListOf<String>()
     var current = ""
     for (word in words) {
@@ -243,19 +276,37 @@ private fun wrapText(text: String, paint: Paint, maxWidth: Float): List<String> 
     return lines
 }
 
-/** Render the document as a tall, shareable bitmap (1080px wide). */
-fun renderInvoiceBitmap(doc: InvoiceDoc): Bitmap {
+private fun qrBitmap(text: String, size: Int): Bitmap? = try {
+    val matrix = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, size, size)
+    Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888).apply {
+        for (x in 0 until size) for (y in 0 until size) {
+            setPixel(x, y, if (matrix[x, y]) android.graphics.Color.rgb(10, 25, 60)
+            else android.graphics.Color.WHITE)
+        }
+    }
+} catch (e: Exception) { null }
+
+/**
+ * Render the approved premium invoice design (1080px wide): navy gradient
+ * header with logo tile + title badge, meta cards, navy item table, real
+ * QR (doc no + total), totals, paid/due stamp, gold accents. The store
+ * name wraps in the column between the logo and the badge, so a long
+ * name can never run underneath the badge.
+ */
+fun renderInvoiceBitmap(doc: InvoiceDoc, logo: Bitmap? = null): Bitmap {
     val width = 1080
     val margin = 64f
     val contentW = width - margin * 2
 
+    val navy = android.graphics.Color.rgb(6, 42, 110)
+    val navy2 = android.graphics.Color.rgb(10, 92, 210)
     val blue = android.graphics.Color.rgb(11, 87, 208)
-    val blueDark = android.graphics.Color.rgb(8, 58, 143)
-    val ink = android.graphics.Color.rgb(20, 33, 58)
+    val ink = android.graphics.Color.rgb(16, 28, 52)
     val grey = android.graphics.Color.rgb(95, 107, 122)
     val lightBg = android.graphics.Color.rgb(238, 244, 252)
-    val green = android.graphics.Color.rgb(27, 140, 74)
+    val green = android.graphics.Color.rgb(22, 140, 74)
     val red = android.graphics.Color.rgb(217, 48, 37)
+    val gold = android.graphics.Color.rgb(245, 166, 35)
     val white = android.graphics.Color.WHITE
 
     fun paint(size: Float, color: Int, bold: Boolean = false): Paint =
@@ -265,208 +316,254 @@ fun renderInvoiceBitmap(doc: InvoiceDoc): Bitmap {
             typeface = if (bold) Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             else Typeface.DEFAULT
         }
+    fun fill(color: Int) = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
 
-    // First pass: measure wrapped item names.
+    // ---- measure ----
     val namePaint = paint(34f, ink, bold = true)
     val detailPaint = paint(27f, grey)
+    val itemTextW = contentW - 96f - 330f // icon circle + qty/amount columns
     val itemRows = doc.lines.map { line ->
-        val nameLines = wrapText(line.name, namePaint, contentW - 330f)
-        val detailLines = line.detail?.let { wrapText(it, detailPaint, contentW - 330f) }
-            ?: emptyList()
-        Triple(line, nameLines, detailLines)
+        Triple(
+            line,
+            wrapText(line.name, namePaint, itemTextW),
+            line.detail?.let { wrapText(it, detailPaint, itemTextW) } ?: emptyList()
+        )
     }
     val totalsRows = mutableListOf<Pair<String, String>>()
     if (doc.subtotal > 0) totalsRows.add("Subtotal" to rs(doc.subtotal))
-    if (doc.discount > 0) totalsRows.add("Discount" to "-${rs(doc.discount)}")
+    totalsRows.add("Discount" to rs(doc.discount))
     if (doc.tax > 0) totalsRows.add("Tax" to "+${rs(doc.tax)}")
     doc.extraCharges.forEach { (label, amount) ->
         totalsRows.add(label to (if (amount >= 0) "+" else "-") + rs(kotlin.math.abs(amount)))
     }
 
-    var height = 0f
-    height += 300f // header
-    height += 150f // doc no / date / customer
-    height += 64f // table head
-    itemRows.forEach { (_, nameLines, detailLines) ->
-        height += 30f + nameLines.size * 42f + detailLines.size * 34f + 44f
+    val logoSize = 116f
+    val titlePaint = paint(32f, white, bold = true)
+    val titleW = titlePaint.measureText(doc.title) + 64f
+    val storeNamePaint = paint(48f, white, bold = true)
+    val nameX = margin + logoSize + 30f
+    val storeNameLines = wrapText(
+        doc.storeName.uppercase(), storeNamePaint,
+        width - margin - titleW - 24f - nameX
+    )
+    val contactPaint = paint(29f, android.graphics.Color.rgb(207, 226, 252))
+    val contact = listOfNotNull(doc.storeAddress, doc.storePhone, doc.storeEmail)
+        .joinToString("  •  ")
+    val contactLines = if (contact.isBlank()) emptyList()
+    else wrapText(contact, contactPaint, contentW).take(3)
+    val badgeTop = 56f
+    val nameFirstBaseline = 104f
+    val nameLastBaseline = nameFirstBaseline + (storeNameLines.size - 1) * 56f
+    val contactFirstBaseline = maxOf(nameLastBaseline + 54f, margin + logoSize + 52f)
+    val headerHeight = if (contactLines.isEmpty()) {
+        maxOf(nameLastBaseline, margin + logoSize) + 48f
+    } else {
+        contactFirstBaseline + (contactLines.size - 1) * 38f + 46f
     }
-    height += 30f + totalsRows.size * 48f
-    height += 110f // grand total band
-    if (doc.paid != null) height += 52f
-    if (doc.due > 0) height += 52f
+
+    val metaValuePaint = paint(30f, ink, bold = true)
+    fun fit(text: String, p: Paint, maxW: Float): String {
+        if (p.measureText(text) <= maxW) return text
+        var t = text
+        while (t.length > 1 && p.measureText("$t…") > maxW) t = t.dropLast(1)
+        return "$t…"
+    }
+
+    var height = headerHeight + 8f
+    height += 48f + 118f + 54f // gap + meta cards + gap
+    height += 52f + 64f // Items heading + table head
+    itemRows.forEach { (_, n, d) -> height += 26f + n.size * 42f + d.size * 34f + 46f }
+    height += 44f
+    val totalsH = totalsRows.size * 50f + 26f + 96f +
+        (if (doc.paid != null) 54f else 0f) + 54f + 76f
+    height += maxOf(totalsH, 250f)
     if (doc.validUntil != null) height += 52f
-    height += 300f // footer (header contact lines push content down)
+    height += 230f // footer
 
     val bitmap = Bitmap.createBitmap(width, height.toInt(), Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
     canvas.drawColor(white)
 
-    // Header band
-    val headerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = blue }
-    canvas.drawRect(0f, 0f, width.toFloat(), 300f, headerPaint)
-    val accentPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = blueDark }
-    canvas.drawRect(0f, 292f, width.toFloat(), 300f, accentPaint)
+    // ---- header ----
+    canvas.drawRect(0f, 0f, width.toFloat(), headerHeight, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        shader = LinearGradient(0f, 0f, width.toFloat(), headerHeight, navy, navy2, Shader.TileMode.CLAMP)
+    })
+    val circlePaint = fill(android.graphics.Color.argb(46, 120, 180, 255))
+    canvas.drawCircle(width - 60f, 10f, 210f, circlePaint)
+    canvas.drawCircle(width - 190f, headerHeight - 6f, 130f, circlePaint)
+    canvas.drawRect(0f, headerHeight, width.toFloat(), headerHeight + 8f, fill(gold))
 
-    var y = 108f
-    wrapText(doc.storeName.uppercase(), paint(52f, white, bold = true), contentW)
-        .take(2).forEach { line ->
-            canvas.drawText(line, margin, y, paint(52f, white, bold = true))
-            y += 60f
+    // Logo tile (store logo if supplied, else caller passes Anysoft asset)
+    val logoRect = RectF(margin, 56f, margin + logoSize, 56f + logoSize)
+    canvas.drawRoundRect(logoRect, 22f, 22f, fill(white))
+    if (logo != null) {
+        canvas.save()
+        val path = android.graphics.Path().apply {
+            addRoundRect(RectF(logoRect.left + 5f, logoRect.top + 5f, logoRect.right - 5f, logoRect.bottom - 5f), 18f, 18f, android.graphics.Path.Direction.CW)
         }
-    val contact = listOfNotNull(doc.storeAddress, doc.storePhone, doc.storeEmail)
-        .joinToString("  •  ")
-    if (contact.isNotBlank()) {
-        wrapText(contact, paint(29f, android.graphics.Color.rgb(207, 226, 252)), contentW)
-            .take(2).forEach { line ->
-                canvas.drawText(
-                    line, margin, y + 6f,
-                    paint(29f, android.graphics.Color.rgb(207, 226, 252))
-                )
-                y += 38f
-            }
+        canvas.clipPath(path)
+        canvas.drawBitmap(logo, null, RectF(logoRect.left + 5f, logoRect.top + 5f, logoRect.right - 5f, logoRect.bottom - 5f), Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+        canvas.restore()
+    } else {
+        val letter = doc.storeName.trim().firstOrNull()?.uppercase() ?: "A"
+        val lp = paint(56f, blue, bold = true)
+        canvas.drawText(letter, logoRect.centerX() - lp.measureText(letter) / 2f, logoRect.centerY() + 20f, lp)
     }
-    // Title pill on the header, right side
-    val titlePaint = paint(34f, white, bold = true)
-    val titleW = titlePaint.measureText(doc.title) + 56f
-    val pill = RectF(width - margin - titleW, 52f, width - margin, 116f)
-    canvas.drawRoundRect(
-        pill, 32f, 32f,
-        Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = android.graphics.Color.argb(60, 255, 255, 255)
-        }
-    )
-    canvas.drawText(doc.title, pill.left + 28f, 96f, titlePaint)
 
-    // Doc meta
-    y = 380f
+    var y = nameFirstBaseline
+    storeNameLines.forEach { line -> canvas.drawText(line, nameX, y, storeNamePaint); y += 56f }
+    y = contactFirstBaseline
+    contactLines.forEach { line -> canvas.drawText(line, margin, y, contactPaint); y += 38f }
+
+    val pill = RectF(width - margin - titleW, badgeTop, width - margin, badgeTop + 62f)
+    canvas.drawRoundRect(pill, 31f, 31f, fill(android.graphics.Color.argb(70, 160, 200, 255)))
+    canvas.drawRoundRect(pill, 31f, 31f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE; strokeWidth = 2f
+        color = android.graphics.Color.argb(160, 255, 255, 255)
+    })
+    canvas.drawText(doc.title, pill.left + 32f, badgeTop + 42f, titlePaint)
+
+    // ---- meta cards ----
+    y = headerHeight + 8f + 48f
+    val cardGap = 22f
+    val cardW = (contentW - cardGap * 2) / 3f
+    val meta = listOf(
+        doc.docNoLabel.uppercase() to doc.docNo,
+        "DATE" to doc.dateText,
+        "CUSTOMER" to (doc.customerName?.takeIf { it.isNotBlank() } ?: "Walking Customer")
+    )
+    meta.forEachIndexed { i, (label, value) ->
+        val left = margin + i * (cardW + cardGap)
+        canvas.drawRoundRect(RectF(left, y, left + cardW, y + 118f), 18f, 18f, fill(lightBg))
+        canvas.drawText(label, left + 24f, y + 44f, paint(24f, grey, bold = true))
+        canvas.drawText(fit(value, metaValuePaint, cardW - 44f), left + 24f, y + 90f, metaValuePaint)
+    }
+    y += 118f + 54f
+
+    // ---- items ----
     canvas.drawText(
-        "${doc.docNoLabel}: ${doc.docNo}", margin, y, paint(36f, ink, bold = true)
+        if (doc.title == "QUOTATION") "Items" else "Items & Services",
+        margin, y, paint(38f, ink, bold = true)
     )
-    canvas.drawText("Date: ${doc.dateText}", margin, y + 50f, paint(31f, grey))
-    if (!doc.customerName.isNullOrBlank()) {
-        canvas.drawText("Customer: ${doc.customerName}", margin, y + 100f, paint(31f, grey))
-    }
-    y += 150f
-
-    // Table head
-    canvas.drawRoundRect(
-        RectF(margin, y, width - margin, y + 56f), 14f, 14f,
-        Paint(Paint.ANTI_ALIAS_FLAG).apply { color = lightBg }
-    )
-    val headPaint = paint(28f, grey, bold = true)
-    canvas.drawText("ITEM", margin + 20f, y + 38f, headPaint)
-    val qtyHead = "QTY"
-    canvas.drawText(qtyHead, width - margin - 300f, y + 38f, headPaint)
+    y += 26f
+    canvas.drawRoundRect(RectF(margin, y, width - margin, y + 60f), 14f, 14f, fill(navy))
+    val headPaint = paint(27f, white, bold = true)
+    canvas.drawText("ITEM", margin + 24f, y + 40f, headPaint)
+    canvas.drawText("QTY", width - margin - 310f, y + 40f, headPaint)
     val amtHead = "AMOUNT"
-    canvas.drawText(
-        amtHead, width - margin - 20f - headPaint.measureText(amtHead), y + 38f, headPaint
-    )
+    canvas.drawText(amtHead, width - margin - 24f - headPaint.measureText(amtHead), y + 40f, headPaint)
     y += 64f
 
     val qtyPaint = paint(32f, ink)
     val amtPaint = paint(33f, ink, bold = true)
-    val unitPaint = paint(27f, grey)
     val divider = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = android.graphics.Color.rgb(226, 233, 242)
-        strokeWidth = 2f
+        color = android.graphics.Color.rgb(226, 233, 242); strokeWidth = 2f
     }
     itemRows.forEach { (line, nameLines, detailLines) ->
-        y += 30f
+        y += 26f
         val rowTop = y
-        nameLines.forEach { text ->
-            y += 42f
-            canvas.drawText(text, margin + 20f, y - 8f, namePaint)
-        }
-        detailLines.forEach { text ->
-            y += 34f
-            canvas.drawText(text, margin + 20f, y - 6f, detailPaint)
-        }
-        y += 44f
-        canvas.drawText(
-            "${qty(line.qty)} x ${rs(line.unitPrice)}", margin + 20f, y - 8f, unitPaint
-        )
-        canvas.drawText(qty(line.qty), width - margin - 300f, rowTop + 34f, qtyPaint)
+        val isService = line.detail?.contains("Service", true) == true ||
+            line.detail?.contains("Repair", true) == true
+        val iconLetter = if (isService) "S"
+            else line.name.trim().firstOrNull()?.uppercase() ?: "•"
+        canvas.drawCircle(margin + 40f, rowTop + 34f, 30f, fill(lightBg))
+        val ip = paint(30f, blue, bold = true)
+        canvas.drawText(iconLetter, margin + 40f - ip.measureText(iconLetter) / 2f, rowTop + 45f, ip)
+        val textX = margin + 96f
+        nameLines.forEach { text -> y += 42f; canvas.drawText(text, textX, y - 8f, namePaint) }
+        detailLines.forEach { text -> y += 34f; canvas.drawText(text, textX, y - 6f, detailPaint) }
+        y += 46f
+        canvas.drawText("${qty(line.qty)} x ${rs(line.unitPrice)}", textX, y - 10f, detailPaint)
+        canvas.drawText(qty(line.qty), width - margin - 310f, rowTop + 42f, qtyPaint)
         val amt = rs(line.total)
-        canvas.drawText(
-            amt, width - margin - 20f - amtPaint.measureText(amt), rowTop + 34f, amtPaint
-        )
-        canvas.drawLine(margin, y + 14f, width - margin, y + 14f, divider)
-        y += 14f
+        canvas.drawText(amt, width - margin - 24f - amtPaint.measureText(amt), rowTop + 42f, amtPaint)
+        canvas.drawLine(margin, y + 12f, width - margin, y + 12f, divider)
+        y += 12f
     }
 
-    // Totals
-    y += 30f
+    // ---- QR + totals ----
+    y += 44f
+    val totalsTop = y
+    val qr = qrBitmap("${doc.title} ${doc.docNo} | ${doc.storeName} | Total ${rs(doc.total)}", 196)
+    if (qr != null) {
+        canvas.drawBitmap(qr, margin, totalsTop, Paint(Paint.ANTI_ALIAS_FLAG))
+        canvas.drawText("Scan to verify", margin + 6f, totalsTop + 232f, paint(26f, grey))
+    }
+    val labelX = width - margin - 500f
     val labelPaint = paint(32f, grey)
     val valuePaint = paint(32f, ink, bold = true)
     totalsRows.forEach { (label, value) ->
-        y += 48f
-        canvas.drawText(label, width - margin - 470f, y - 10f, labelPaint)
-        canvas.drawText(
-            value, width - margin - 20f - valuePaint.measureText(value), y - 10f, valuePaint
-        )
+        y += 50f
+        canvas.drawText(fit(label, labelPaint, 250f), labelX, y - 12f, labelPaint)
+        canvas.drawText(value, width - margin - valuePaint.measureText(value), y - 12f, valuePaint)
     }
-
-    // Grand total band
     y += 26f
-    canvas.drawRoundRect(
-        RectF(margin, y, width - margin, y + 92f), 18f, 18f,
-        Paint(Paint.ANTI_ALIAS_FLAG).apply { color = blue }
-    )
-    canvas.drawText("TOTAL", margin + 28f, y + 60f, paint(38f, white, bold = true))
+    canvas.drawRoundRect(RectF(labelX - 24f, y, width - margin, y + 96f), 18f, 18f, fill(blue))
+    canvas.drawText("TOTAL", labelX + 6f, y + 62f, paint(38f, white, bold = true))
     val totalText = rs(doc.total)
     val totalPaint = paint(44f, white, bold = true)
-    canvas.drawText(
-        totalText, width - margin - 28f - totalPaint.measureText(totalText),
-        y + 62f, totalPaint
-    )
-    y += 110f
-
+    canvas.drawText(totalText, width - margin - 28f - totalPaint.measureText(totalText), y + 64f, totalPaint)
+    y += 96f
     if (doc.paid != null) {
-        y += 52f
-        canvas.drawText("Paid Amount", width - margin - 470f, y - 12f, labelPaint)
+        y += 54f
+        canvas.drawText("Paid Amount", labelX, y - 12f, labelPaint)
+        val vp = paint(32f, green, bold = true)
         val v = rs(doc.paid)
-        canvas.drawText(v, width - margin - 20f - valuePaint.measureText(v), y - 12f, valuePaint)
+        canvas.drawText(v, width - margin - vp.measureText(v), y - 12f, vp)
     }
-    if (doc.due > 0) {
-        y += 52f
-        val dueLabel = paint(32f, red, bold = true)
-        val dueValue = paint(32f, red, bold = true)
-        canvas.drawText("Balance Due", width - margin - 470f, y - 12f, dueLabel)
-        val v = rs(doc.due)
-        canvas.drawText(v, width - margin - 20f - dueValue.measureText(v), y - 12f, dueValue)
+    y += 54f
+    canvas.drawText("Balance Due", labelX, y - 12f, labelPaint)
+    val duePaint = paint(32f, if (doc.due > 0) red else ink, bold = true)
+    val dueText = rs(doc.due)
+    canvas.drawText(dueText, width - margin - duePaint.measureText(dueText), y - 12f, duePaint)
+
+    // Stamp
+    y += 24f
+    val stampText = when {
+        doc.title == "QUOTATION" -> "QUOTATION"
+        doc.due > 0 -> "BALANCE DUE"
+        else -> "PAID IN FULL"
     }
+    val stampColor = if (doc.due > 0 && doc.title != "QUOTATION") red else green
+    val stampPaint = paint(30f, stampColor, bold = true)
+    val stampW = stampPaint.measureText(stampText) + 64f
+    val stamp = RectF(width - margin - stampW, y, width - margin, y + 62f)
+    canvas.drawRoundRect(stamp, 31f, 31f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE; strokeWidth = 4f; color = stampColor
+    })
+    canvas.drawText(stampText, stamp.left + 32f, y + 42f, stampPaint)
+    y += 76f
+    y = maxOf(y, totalsTop + 250f)
+
     if (doc.validUntil != null) {
         y += 52f
-        canvas.drawText(
-            "Valid until: ${doc.validUntil}", margin, y - 12f, paint(31f, grey)
-        )
+        canvas.drawText("Valid until: ${doc.validUntil}", margin, y - 12f, paint(31f, grey))
     }
 
-    // Footer
-    y += 76f
+    // ---- footer ----
+    y += 64f
+    canvas.drawLine(margin, y, width - margin, y, divider)
+    y += 62f
     val thanks = if (doc.title == "QUOTATION") {
         "Thank you! Please let us know if you would like to proceed."
-    } else {
-        "Thank you for shopping with us!"
-    }
-    val thanksPaint = paint(33f, green, bold = true)
-    canvas.drawText(
-        thanks, (width - thanksPaint.measureText(thanks)) / 2f, y, thanksPaint
-    )
+    } else "Thank you for shopping with us!"
+    val thanksPaint = paint(36f, green, bold = true)
+    canvas.drawText(thanks, (width - thanksPaint.measureText(thanks)) / 2f, y, thanksPaint)
     val footerText = doc.footer?.takeIf { it.isNotBlank() }
     if (footerText != null) {
-        val fp = paint(27f, grey)
+        val fp = paint(28f, grey)
         wrapText(footerText, fp, contentW).take(2).forEach { line ->
-            y += 40f
+            y += 42f
             canvas.drawText(line, (width - fp.measureText(line)) / 2f, y, fp)
         }
     }
+    canvas.drawRect(0f, height - 10f, width.toFloat(), height, fill(gold))
     return bitmap
 }
 
 /** A4 PDF with the rendered invoice image (sliced across pages if tall). */
-fun renderInvoicePdf(doc: InvoiceDoc, outFile: File) {
-    val bitmap = renderInvoiceBitmap(doc)
+fun renderInvoicePdf(doc: InvoiceDoc, outFile: File, logo: Bitmap? = null) {
+    val bitmap = renderInvoiceBitmap(doc, logo)
     val pageW = 595
     val pageH = 842
     val scale = pageW.toFloat() / bitmap.width
@@ -493,62 +590,90 @@ fun renderInvoicePdf(doc: InvoiceDoc, outFile: File) {
     pdf.close()
 }
 
+private fun loadInvoiceLogo(context: Context, doc: InvoiceDoc): Bitmap? {
+    val url = doc.logoUrl?.takeIf { it.isNotBlank() }?.let { raw ->
+        when {
+            raw.startsWith("http://") || raw.startsWith("https://") -> raw
+            raw.startsWith("/") -> Prefs.server.trimEnd('/') + raw
+            else -> Prefs.server.trimEnd('/') + "/" + raw.trimStart('/')
+        }
+    }
+    if (url != null) {
+        try {
+            Api.client.newCall(Request.Builder().url(url).build()).execute().use { resp ->
+                val bytes = resp.body?.bytes()
+                if (resp.isSuccessful && bytes != null) {
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.let { return it }
+                }
+            }
+        } catch (e: Exception) { /* fall through to bundled logo */ }
+    }
+    return try {
+        BitmapFactory.decodeResource(context.resources, R.drawable.anysoft_logo)
+    } catch (e: Exception) { null }
+}
+
 private fun shareInvoiceFile(
     context: Context,
     doc: InvoiceDoc,
     phone: String,
     asPdf: Boolean
 ) {
-    try {
-        val dir = File(context.cacheDir, "images").apply { mkdirs() }
-        val safeNo = doc.docNo.replace(Regex("[^A-Za-z0-9-]"), "_")
-        val file: File
-        val mime: String
-        if (asPdf) {
-            file = File(dir, "${doc.title.lowercase()}-$safeNo.pdf")
-            renderInvoicePdf(doc, file)
-            mime = "application/pdf"
-        } else {
-            file = File(dir, "${doc.title.lowercase()}-$safeNo.png")
-            FileOutputStream(file).use { out ->
-                renderInvoiceBitmap(doc).compress(Bitmap.CompressFormat.PNG, 100, out)
+    CoroutineScope(Dispatchers.IO).launch {
+        try {
+            val logo = loadInvoiceLogo(context, doc)
+            val dir = File(context.cacheDir, "images").apply { mkdirs() }
+            val safeNo = doc.docNo.replace(Regex("[^A-Za-z0-9-]"), "_")
+            val file: File
+            val mime: String
+            if (asPdf) {
+                file = File(dir, "${doc.title.lowercase()}-$safeNo.pdf")
+                renderInvoicePdf(doc, file, logo)
+                mime = "application/pdf"
+            } else {
+                file = File(dir, "${doc.title.lowercase()}-$safeNo.png")
+                FileOutputStream(file).use { out ->
+                    renderInvoiceBitmap(doc, logo).compress(Bitmap.CompressFormat.PNG, 100, out)
+                }
+                mime = "image/png"
             }
-            mime = "image/png"
-        }
-        val uri: Uri = FileProvider.getUriForFile(
-            context, context.packageName + ".fileprovider", file
-        )
-        val caption = "${doc.title} ${doc.docNo} - ${doc.storeName}\n" +
-            "Total: ${rs(doc.total)}" +
-            if (doc.due > 0) "\nBalance Due: ${rs(doc.due)}" else ""
-        fun buildIntent(packageName: String?): Intent =
-            Intent(Intent.ACTION_SEND).apply {
-                type = mime
-                putExtra(Intent.EXTRA_STREAM, uri)
-                putExtra(Intent.EXTRA_TEXT, caption)
-                clipData = ClipData.newRawUri(doc.title, uri)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                if (packageName != null) {
-                    setPackage(packageName)
-                    // Direct chat target for WhatsApp.
-                    putExtra("jid", "$phone@s.whatsapp.net")
+            val uri: Uri = FileProvider.getUriForFile(
+                context, context.packageName + ".fileprovider", file
+            )
+            val caption = "${doc.title} ${doc.docNo} - ${doc.storeName}\n" +
+                "Total: ${rs(doc.total)}" +
+                if (doc.due > 0) "\nBalance Due: ${rs(doc.due)}" else ""
+            fun buildIntent(packageName: String?): Intent =
+                Intent(Intent.ACTION_SEND).apply {
+                    type = mime
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    putExtra(Intent.EXTRA_TEXT, caption)
+                    clipData = ClipData.newRawUri(doc.title, uri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    if (packageName != null) {
+                        setPackage(packageName)
+                        putExtra("jid", "$phone@s.whatsapp.net")
+                    }
+                }
+            withContext(Dispatchers.Main) {
+                try {
+                    context.startActivity(buildIntent("com.whatsapp"))
+                } catch (e: Exception) {
+                    context.startActivity(
+                        Intent.createChooser(buildIntent(null), "Send ${doc.title.lowercase()}")
+                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    )
                 }
             }
-        try {
-            context.startActivity(buildIntent("com.whatsapp"))
         } catch (e: Exception) {
-            // WhatsApp not installed / jid rejected: system chooser.
-            context.startActivity(
-                Intent.createChooser(buildIntent(null), "Send ${doc.title.lowercase()}")
-                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            )
+            withContext(Dispatchers.Main) {
+                Toast.makeText(
+                    context,
+                    "Could not create the ${doc.title.lowercase()} file. Please try again.",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
         }
-    } catch (e: Exception) {
-        Toast.makeText(
-            context,
-            "Could not create the ${doc.title.lowercase()} file. Please try again.",
-            Toast.LENGTH_LONG
-        ).show()
     }
 }
 
