@@ -521,7 +521,12 @@ class ScreenshotTest {
 
     @Test
     fun productShareCard() {
-        val doc = productDetail(1)
+        val doc = productDetail(1).put(
+            "store", JSONObject()
+                .put("store_name", "Anysoft")
+                .put("site_tagline", "Technologies")
+                .put("website_url", "store.anysoft.lk")
+        )
         composeRule.setContent {
             Shell("Share Card", "products", back = true) {
                 androidx.compose.foundation.Image(
