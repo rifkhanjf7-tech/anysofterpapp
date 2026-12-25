@@ -366,6 +366,7 @@ fun CustomerPickerDialog(
     }
 
     LaunchedEffect(search) {
+        if (previewRows != null) return@LaunchedEffect
         delay(300)
         load()
     }
