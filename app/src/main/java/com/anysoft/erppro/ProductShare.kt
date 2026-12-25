@@ -334,7 +334,11 @@ fun renderProductShareCard(
     }
 
     // ---- Layout constants (single source for height + drawing) ----
-    val headerH = 116f
+    val sloganRaw = p.optJSONObject("store")?.s("site_tagline")?.takeIf { it.isNotBlank() }
+        ?: Prefs.user()?.s("site_tagline")?.takeIf { it.isNotBlank() }
+    val sloganLines = sloganRaw?.let { wrap(it.uppercase(), paint(25f, gold, bold = true), 512f).take(2) }
+        ?: emptyList()
+    val headerH = if (sloganLines.size > 1) 150f else 116f
     val gapAfterHeader = 30f
     val photoH = 440f
     val gapAfterPhoto = 34f
@@ -365,11 +369,6 @@ fun renderProductShareCard(
     canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), Paint(Paint.ANTI_ALIAS_FLAG).apply {
         shader = LinearGradient(0f, 0f, 0f, height.toFloat(), navy, navy2, Shader.TileMode.CLAMP)
     })
-    // Subtle gold arcs kept inside the safe area
-    canvas.drawArc(RectF(width - 520f, -300f, width + 180f, 340f), 90f, 130f, false,
-        stroke(android.graphics.Color.argb(130, 245, 180, 60), 4f))
-    canvas.drawArc(RectF(-380f, height - 520f, 300f, height + 160f), -70f, 120f, false,
-        stroke(android.graphics.Color.argb(110, 245, 180, 60), 4f))
 
     var y = pad
     // ---- Header: logo, store name (top) + slogan (below), genuine badge ----
@@ -383,17 +382,16 @@ fun renderProductShareCard(
     }
     val storeName = p.optJSONObject("store")?.s("store_name")?.takeIf { it.isNotBlank() }
         ?: Prefs.user()?.s("store_name")?.takeIf { it.isNotBlank() } ?: "Anysoft"
-    val slogan = p.optJSONObject("store")?.s("site_tagline")?.takeIf { it.isNotBlank() }
-        ?: Prefs.user()?.s("site_tagline")?.takeIf { it.isNotBlank() }
+    val slogan = sloganRaw
     val badgeW = 252f
     val textX = pad + 128f
     val textMaxW = width - pad - badgeW - 28f - textX
     val storePaint = fit(storeName, 54f, textMaxW, white)
     if (slogan != null) {
         canvas.drawText(ellipsize(storeName, storePaint, textMaxW), textX, y + 58f, storePaint)
-        val sloganText = slogan.uppercase()
-        val sloganPaint = fit(sloganText, 26f, textMaxW, gold)
-        canvas.drawText(ellipsize(sloganText, sloganPaint, textMaxW), textX + 2f, y + 100f, sloganPaint)
+        sloganLines.forEachIndexed { i, line ->
+            canvas.drawText(line, textX + 2f, y + 100f + i * 34f, paint(25f, gold, bold = true))
+        }
     } else {
         // No slogan: name single line, vertically centred, no blank space.
         canvas.drawText(ellipsize(storeName, storePaint, textMaxW), textX, y + 76f, storePaint)
@@ -500,15 +498,15 @@ fun renderProductShareCard(
     val site = storeProductUrl(p).removePrefix("https://").removePrefix("http://")
         .substringBefore("/product/")
     canvas.drawText("Order now:", bar.left + 40f, bar.top + 50f, paint(30f, gold, italic = true))
-    val sp = fit(site, 38f, 430f, white)
-    canvas.drawText(ellipsize(site, sp, 430f), bar.left + 40f, bar.top + 98f, sp)
-    canvas.drawCircle(bar.left + 528f, bar.centerY(), 34f, fill(android.graphics.Color.rgb(37, 211, 102)))
+    val sp = fit(site, 36f, 360f, white)
+    canvas.drawText(ellipsize(site, sp, 360f), bar.left + 40f, bar.top + 98f, sp)
+    canvas.drawCircle(bar.left + 462f, bar.centerY(), 32f, fill(android.graphics.Color.rgb(37, 211, 102)))
     val wa = paint(34f, white, bold = true)
-    canvas.drawText("✆", bar.left + 528f - wa.measureText("✆") / 2f, bar.centerY() + 12f, wa)
-    canvas.drawText("+94 75 456 7774", bar.left + 576f, bar.centerY() + 12f, paint(32f, white, bold = true))
-    val shop = RectF(bar.right - 212f, bar.centerY() - 36f, bar.right - 28f, bar.centerY() + 36f)
+    canvas.drawText("✆", bar.left + 462f - wa.measureText("✆") / 2f, bar.centerY() + 12f, wa)
+    canvas.drawText("+94 75 456 7774", bar.left + 508f, bar.centerY() + 11f, paint(29f, white, bold = true))
+    val shop = RectF(bar.right - 196f, bar.centerY() - 36f, bar.right - 24f, bar.centerY() + 36f)
     canvas.drawRoundRect(shop, 36f, 36f, fill(gold))
-    canvas.drawText("SHOP NOW ›", shop.left + 28f, shop.centerY() + 11f, paint(28f, ink, bold = true))
+    canvas.drawText("SHOP NOW ›", shop.left + 22f, shop.centerY() + 10f, paint(26f, ink, bold = true))
     y += barH
     val footer = "•  100% Genuine Product  •  Island-wide Delivery  •  Warranty Available  •"
     val fp = fit(footer, 27f, contentW, lightBlue, bold = false)
