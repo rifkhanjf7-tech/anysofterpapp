@@ -504,7 +504,9 @@ class ScreenshotTest {
                 )
             }
         }
-        capture("40-customer-picker", dialog = true)
+        // Dialog text field cursor keeps Espresso busy; capture directly.
+        composeRule.onNode(isDialog())
+            .captureRoboImage("build/outputs/roborazzi/40-customer-picker.png")
     }
 
     @Test
