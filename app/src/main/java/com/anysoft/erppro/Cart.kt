@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
@@ -324,10 +325,15 @@ fun VariantPickerDialog(
     )
 }
 
-/** Customer search + quick-add. onPick(id, name, phone); id null = walk-in. */
+/**
+ * Customer picker rule: pick an existing ERP customer, OR walk-in/new
+ * with name + phone required, address + email optional, and a
+ * "Save as customer" option. onPick(id, name, phone, address, email);
+ * id null = walk-in (not saved).
+ */
 @Composable
 fun CustomerPickerDialog(
-    onPick: (Int?, String, String?) -> Unit,
+    onPick: (Int?, String, String?, String?, String?) -> Unit,
     onDismiss: () -> Unit
 ) {
     var search by remember { mutableStateOf("") }
@@ -337,6 +343,9 @@ fun CustomerPickerDialog(
     var showQuickAdd by remember { mutableStateOf(false) }
     var newName by remember { mutableStateOf("") }
     var newPhone by remember { mutableStateOf("") }
+    var newAddress by remember { mutableStateOf("") }
+    var newEmail by remember { mutableStateOf("") }
+    var saveAsCustomer by remember { mutableStateOf(true) }
     var saving by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
@@ -369,13 +378,24 @@ fun CustomerPickerDialog(
                     FormField("Customer name *", newName, { newName = it })
                     Spacer(Modifier.height(10.dp))
                     FormField("Phone *", newPhone, { newPhone = it }, keyboardType = KeyboardType.Phone)
+                    Spacer(Modifier.height(10.dp))
+                    FormField("Address (optional)", newAddress, { newAddress = it })
+                    Spacer(Modifier.height(10.dp))
+                    FormField("Email (optional)", newEmail, { newEmail = it }, keyboardType = KeyboardType.Email)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = saveAsCustomer, onCheckedChange = { saveAsCustomer = it })
+                        Text("Save as customer", color = Ink, fontWeight = FontWeight.SemiBold)
+                    }
+                    if (!saveAsCustomer) {
+                        Text("Walk-in only: name and phone go on this bill, no customer record is created.", color = Grey, fontSize = 12.sp)
+                    }
                     if (error != null) {
                         Spacer(Modifier.height(8.dp))
                         MessageBanner(error, isError = true)
                     }
                     Spacer(Modifier.height(14.dp))
                     PrimaryButton(
-                        "Add & Select",
+                        if (saveAsCustomer) "Save & Select" else "Use walk-in customer",
                         onClick = {
                             if (newName.isBlank()) {
                                 error = "Enter the customer name."
@@ -383,6 +403,12 @@ fun CustomerPickerDialog(
                             }
                             if (newPhone.isBlank()) {
                                 error = "Enter the customer phone number."
+                                return@PrimaryButton
+                            }
+                            if (!saveAsCustomer) {
+                                onPick(null, newName.trim(), newPhone.trim(),
+                                    newAddress.trim().ifBlank { null },
+                                    newEmail.trim().ifBlank { null })
                                 return@PrimaryButton
                             }
                             saving = true
@@ -393,6 +419,8 @@ fun CustomerPickerDialog(
                                         .put("name", newName.trim())
                                         .put("customer_name", newName.trim())
                                         .put("phone", newPhone.trim())
+                                        .put("address", newAddress.trim())
+                                        .put("email", newEmail.trim())
                                     // pos/quick-customer: duplicate phone selects
                                     // the existing customer. Fall back to the
                                     // plain create on older servers.
@@ -406,7 +434,9 @@ fun CustomerPickerDialog(
                                     onPick(
                                         if (id > 0) id else null,
                                         obj.s("name") ?: obj.s("customer_name") ?: newName.trim(),
-                                        obj.s("phone") ?: newPhone.trim()
+                                        obj.s("phone") ?: newPhone.trim(),
+                                        obj.s("address") ?: newAddress.trim().ifBlank { null },
+                                        obj.s("email") ?: newEmail.trim().ifBlank { null }
                                     )
                                 } catch (e: Exception) {
                                     error = e.message ?: "Could not add customer."
@@ -423,8 +453,11 @@ fun CustomerPickerDialog(
                 } else {
                     SearchField(search, { search = it }, "Search customer / phone...")
                     Spacer(Modifier.height(10.dp))
-                    AppCard(onClick = { onPick(null, "Walk-in Customer", null) }) {
-                        Text("Walk-in Customer", fontWeight = FontWeight.SemiBold, color = Ink)
+                    AppCard(onClick = { showQuickAdd = true; saveAsCustomer = false; error = null }) {
+                        Column {
+                            Text("Walk-in / New customer", fontWeight = FontWeight.SemiBold, color = Ink)
+                            Text("Name + phone required, address + email optional", color = Grey, fontSize = 12.sp)
+                        }
                     }
                     Spacer(Modifier.height(8.dp))
                     when {
@@ -442,7 +475,7 @@ fun CustomerPickerDialog(
                         ) {
                             items(rows.size) { idx ->
                                 val c = rows[idx]
-                                AppCard(onClick = { onPick(c.i("id"), c.s("name") ?: "-", c.s("phone")) }) {
+                                AppCard(onClick = { onPick(c.i("id"), c.s("name") ?: "-", c.s("phone"), c.s("address"), c.s("email")) }) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Column(Modifier.weight(1f)) {
                                             Text(
@@ -463,7 +496,7 @@ fun CustomerPickerDialog(
                         onClick = { showQuickAdd = true; error = null },
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("Quick add customer", color = Color.White, fontWeight = FontWeight.Bold)
+                        Text("Walk-in / New customer", color = Color.White, fontWeight = FontWeight.Bold)
                     }
                 }
             }

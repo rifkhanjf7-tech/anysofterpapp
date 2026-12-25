@@ -492,6 +492,17 @@ class ScreenshotTest {
     }
 
     @Test
+    fun customerPickerWalkIn() {
+        composeRule.setContent {
+            Shell("POS", "pos") {
+                CustomerPickerDialog(onPick = { _, _, _, _, _ -> }, onDismiss = {})
+            }
+        }
+        waitText("Walk-in / New customer")
+        capture("40-customer-picker", dialog = true)
+    }
+
+    @Test
     fun settingsStoreWebsite() {
         composeRule.setContent {
             Shell("Settings", "more", back = true) {

@@ -501,7 +501,7 @@ fun QuotationFormScreen(quotationId: Int?, onSaved: () -> Unit) {
 
     if (showCustomerPicker) {
         CustomerPickerDialog(
-            onPick = { id, name, _ ->
+            onPick = { id, name, _, _, _ ->
                 customerId = id
                 customerName = name
                 showCustomerPicker = false

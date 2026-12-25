@@ -113,6 +113,8 @@ fun SupplierPickerDialog(
     var newName by remember { mutableStateOf("") }
     var newPhone by remember { mutableStateOf("") }
     var newCompany by remember { mutableStateOf("") }
+    var newAddress by remember { mutableStateOf("") }
+    var newEmail by remember { mutableStateOf("") }
     var saving by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
@@ -147,6 +149,10 @@ fun SupplierPickerDialog(
                     FormField("Phone *", newPhone, { newPhone = it }, keyboardType = KeyboardType.Phone)
                     Spacer(Modifier.height(10.dp))
                     FormField("Company name", newCompany, { newCompany = it })
+                    Spacer(Modifier.height(10.dp))
+                    FormField("Address (optional)", newAddress, { newAddress = it })
+                    Spacer(Modifier.height(10.dp))
+                    FormField("Email (optional)", newEmail, { newEmail = it }, keyboardType = KeyboardType.Email)
                     if (error != null) {
                         Spacer(Modifier.height(8.dp))
                         MessageBanner(error, isError = true)
@@ -168,6 +174,8 @@ fun SupplierPickerDialog(
                                         .put("supplier_name", newName.trim())
                                         .put("phone", newPhone.trim())
                                         .put("company_name", newCompany.trim())
+                                        .put("address", newAddress.trim())
+                                        .put("email", newEmail.trim())
                                     val resp = try {
                                         Api.postRoute("purchases/quick-supplier", body)
                                     } catch (e: ApiException) {

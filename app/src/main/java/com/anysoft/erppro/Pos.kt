@@ -154,6 +154,7 @@ fun PosScreen() {
     var walkingName by remember { mutableStateOf("") }
     var walkingPhone by remember { mutableStateOf("") }
     var walkingEmail by remember { mutableStateOf("") }
+    var walkingAddress by remember { mutableStateOf("") }
     var showCustomerPicker by remember { mutableStateOf(false) }
     // POS config / salesman / sale date / tax (API 2.4)
     var posConfig by remember { mutableStateOf<JSONObject?>(null) }
@@ -726,6 +727,7 @@ fun PosScreen() {
             if (walkingName.isNotBlank()) body.put("walking_name", walkingName.trim())
             if (walkingPhone.isNotBlank()) body.put("walking_phone", walkingPhone.trim())
             if (walkingEmail.isNotBlank()) body.put("walking_email", walkingEmail.trim())
+            if (walkingAddress.isNotBlank()) body.put("walking_address", walkingAddress.trim())
         }
         if (applyTax && taxEnabledInConfig) body.put("apply_tax", true)
         else body.put("tax_amount", 0)
@@ -919,6 +921,7 @@ fun PosScreen() {
                     if (walkingName.isNotBlank()) body.put("walking_name", walkingName.trim())
                     if (walkingPhone.isNotBlank()) body.put("walking_phone", walkingPhone.trim())
                     if (walkingEmail.isNotBlank()) body.put("walking_email", walkingEmail.trim())
+            if (walkingAddress.isNotBlank()) body.put("walking_address", walkingAddress.trim())
                 }
                 if (salesmanId != null) body.put("salesman_id", salesmanId)
                 if (saleDate.isNotBlank()) body.put("sale_date", saleDate)
@@ -1117,10 +1120,16 @@ fun PosScreen() {
     }
     if (showCustomerPicker) {
         CustomerPickerDialog(
-            onPick = { id, name, phone ->
+            onPick = { id, name, phone, address, email ->
                 customerId = id
                 customerName = name
                 customerPhone = phone
+                if (id == null && name != "Walk-in Customer") {
+                    walkingName = name
+                    walkingPhone = phone ?: ""
+                    walkingAddress = address ?: ""
+                    walkingEmail = email ?: ""
+                }
                 showCustomerPicker = false
             },
             onDismiss = { showCustomerPicker = false }

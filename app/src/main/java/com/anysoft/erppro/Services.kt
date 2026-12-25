@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
@@ -308,6 +309,11 @@ fun QuickCreateRepairContent(
 ) {
     var customerName by remember { mutableStateOf("") }
     var customerPhone by remember { mutableStateOf("") }
+    var customerAddress by remember { mutableStateOf("") }
+    var customerEmail by remember { mutableStateOf("") }
+    var saveAsCustomer by remember { mutableStateOf(true) }
+    var existingCustomerId by remember { mutableStateOf<Int?>(null) }
+    var showCustomerPicker by remember { mutableStateOf(false) }
     var brand by remember { mutableStateOf("") }
     var model by remember { mutableStateOf("") }
     var problem by remember { mutableStateOf("") }
@@ -321,6 +327,7 @@ fun QuickCreateRepairContent(
     fun save() {
         when {
             customerName.isBlank() -> error = "Enter the customer name."
+            customerPhone.isBlank() -> error = "Enter the customer phone number."
             problem.isBlank() -> error = "Enter the problem description."
             parseAmount(cost) <= 0 -> error = "Enter the repair cost."
             parseAmount(advance) < 0 -> error = "Advance cannot be below Rs. 0."
@@ -331,9 +338,21 @@ fun QuickCreateRepairContent(
                 error = null
                 scope.launch {
                     try {
+                        if (saveAsCustomer && existingCustomerId == null) {
+                            try {
+                                Api.postRoute("pos/quick-customer", JSONObject()
+                                    .put("name", customerName.trim())
+                                    .put("customer_name", customerName.trim())
+                                    .put("phone", customerPhone.trim())
+                                    .put("address", customerAddress.trim())
+                                    .put("email", customerEmail.trim()))
+                            } catch (e: Exception) { /* job still creates */ }
+                        }
                         val body = JSONObject()
                             .put("customer_name", customerName.trim())
                             .put("customer_phone", customerPhone.trim())
+                            .put("customer_address", customerAddress.trim())
+                            .put("customer_email", customerEmail.trim())
                             .put("device_brand", brand.trim())
                             .put("device_model", model.trim())
                             .put("problem_description", problem.trim())
@@ -375,11 +394,37 @@ fun QuickCreateRepairContent(
             }
             Box(Modifier.weight(1f)) {
                 FormField(
-                    "Phone", customerPhone, { customerPhone = it },
+                    "Phone *", customerPhone, { customerPhone = it },
                     keyboardType = KeyboardType.Phone,
                     modifier = Modifier.testTag("repair-phone")
                 )
             }
+        }
+        Spacer(Modifier.height(8.dp))
+        OutlinedButton(onClick = { showCustomerPicker = true }, modifier = Modifier.fillMaxWidth()) {
+            Text(if (existingCustomerId != null) "Existing customer selected" else "Pick existing customer", fontWeight = FontWeight.Bold)
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Box(Modifier.weight(1f)) { FormField("Address (optional)", customerAddress, { customerAddress = it }) }
+            Box(Modifier.weight(1f)) { FormField("Email (optional)", customerEmail, { customerEmail = it }, keyboardType = KeyboardType.Email) }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(checked = saveAsCustomer, onCheckedChange = { saveAsCustomer = it })
+            Text("Save as customer", color = Ink, fontWeight = FontWeight.SemiBold)
+        }
+        if (showCustomerPicker) {
+            CustomerPickerDialog(
+                onPick = { id, name, phone, address, email ->
+                    existingCustomerId = id
+                    customerName = name
+                    customerPhone = phone ?: ""
+                    customerAddress = address ?: ""
+                    customerEmail = email ?: ""
+                    showCustomerPicker = false
+                },
+                onDismiss = { showCustomerPicker = false }
+            )
         }
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
