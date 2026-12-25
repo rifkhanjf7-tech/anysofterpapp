@@ -493,9 +493,8 @@ class ScreenshotTest {
 
     @Test
     fun customerPickerWalkIn() {
-        composeRule.mainClock.autoAdvance = false
         composeRule.setContent {
-            Shell("POS", "pos") {
+            androidx.compose.material3.MaterialTheme {
                 CustomerPickerDialog(
                     onPick = { _, _, _, _, _ -> }, onDismiss = {},
                     previewRows = listOf(
@@ -505,9 +504,7 @@ class ScreenshotTest {
                 )
             }
         }
-        composeRule.mainClock.advanceTimeBy(1_000)
         capture("40-customer-picker", dialog = true)
-        composeRule.mainClock.autoAdvance = true
     }
 
     @Test
