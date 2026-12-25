@@ -326,8 +326,22 @@ fun renderProductShareCard(
     // Header: logo + Anysoft Technologies | Genuine badge
     val logoRect = RectF(margin, 36f, margin + 104f, 140f)
     if (logo != null) drawCover(canvas, logo, logoRect, 20f)
-    canvas.drawText("Anysoft", margin + 126f, 96f, paint(56f, white, bold = true))
-    canvas.drawText("T E C H N O L O G I E S", margin + 128f, 134f, paint(25f, gold, bold = true))
+    val storeName = p.optJSONObject("store")?.s("store_name")?.takeIf { it.isNotBlank() }
+        ?: Prefs.user()?.s("store_name")?.takeIf { it.isNotBlank() } ?: "Anysoft"
+    val slogan = p.optJSONObject("store")?.s("site_tagline")?.takeIf { it.isNotBlank() }
+        ?: Prefs.user()?.s("site_tagline")?.takeIf { it.isNotBlank() }
+    var nameSize = 56f
+    var namePaint2 = paint(nameSize, white, bold = true)
+    while (nameSize > 30f && namePaint2.measureText(storeName) > 520f) {
+        nameSize -= 4f; namePaint2 = paint(nameSize, white, bold = true)
+    }
+    if (slogan != null) {
+        canvas.drawText(storeName, margin + 126f, 92f, namePaint2)
+        canvas.drawText(slogan.uppercase(), margin + 128f, 132f, paint(25f, gold, bold = true))
+    } else {
+        // No slogan: store name single line, vertically centred, no blank space.
+        canvas.drawText(storeName, margin + 126f, 112f, namePaint2)
+    }
     val badge = RectF(width - margin - 268f, 44f, width - margin, 126f)
     canvas.drawRoundRect(badge, 22f, 22f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE; strokeWidth = 3f; color = gold
@@ -461,7 +475,14 @@ fun shareProductOnWhatsApp(context: Context, p: JSONObject) {
             val variantPhotos = p.arr("variants").take(6).map { v ->
                 if (v.s("image_path") != null) downloadBitmap(v.s("image_url")) else null
             }
-            val logo = try {
+            val storeLogoUrl = p.optJSONObject("store")?.s("logo_url")
+                ?: Prefs.user()?.s("logo_url")
+            val logo = downloadBitmap(
+                storeLogoUrl?.let { raw ->
+                    if (raw.startsWith("http")) raw
+                    else Prefs.server.trimEnd('/') + "/" + raw.trimStart('/')
+                }
+            ) ?: try {
                 BitmapFactory.decodeResource(context.resources, R.drawable.anysoft_logo)
             } catch (e: Exception) { null }
             val card = renderProductShareCard(p, mainPhoto, variantPhotos, logo)

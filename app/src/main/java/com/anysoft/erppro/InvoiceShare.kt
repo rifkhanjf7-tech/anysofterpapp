@@ -93,7 +93,8 @@ data class InvoiceDoc(
     val paid: Double? = null,
     val due: Double = 0.0,
     val validUntil: String? = null,
-    val logoUrl: String? = null
+    val logoUrl: String? = null,
+    val storeTagline: String? = null
 )
 
 private fun storeField(o: JSONObject, vararg keys: String): String? {
@@ -179,6 +180,7 @@ fun invoiceDocFromSale(sale: JSONObject): InvoiceDoc {
         storeEmail = storeField(sale, "store_email", "email"),
         footer = storeField(sale, "invoice_footer_msg", "invoice_footer", "footer"),
         logoUrl = storeField(sale, "logo_url", "store_logo", "logo", "logo_path"),
+        storeTagline = storeField(sale, "site_tagline", "tagline", "slogan"),
         docNoLabel = "Invoice No",
         docNo = sale.s("invoice_no") ?: "#${sale.i("id")}",
         dateText = prettyDateTime(sale.s("invoice_date") ?: sale.s("created_at")),
@@ -223,6 +225,7 @@ fun invoiceDocFromQuotation(q: JSONObject): InvoiceDoc {
         storeEmail = storeField(q, "store_email", "email"),
         footer = storeField(q, "invoice_footer_msg", "invoice_footer", "footer"),
         logoUrl = storeField(q, "logo_url", "store_logo", "logo", "logo_path"),
+        storeTagline = storeField(q, "site_tagline", "tagline", "slogan"),
         docNoLabel = "Quotation No",
         docNo = q.s("quotation_no") ?: q.s("quote_no") ?: "#${q.i("id")}",
         dateText = prettyDateTime(q.s("created_at")),
@@ -354,7 +357,9 @@ fun renderInvoiceBitmap(doc: InvoiceDoc, logo: Bitmap? = null): Bitmap {
     val badgeTop = 56f
     val nameFirstBaseline = 104f
     val nameLastBaseline = nameFirstBaseline + (storeNameLines.size - 1) * 56f
-    val contactFirstBaseline = maxOf(nameLastBaseline + 54f, margin + logoSize + 52f)
+    val tagline = doc.storeTagline?.takeIf { it.isNotBlank() }
+    val taglineBaseline = if (tagline != null) nameLastBaseline + 42f else nameLastBaseline
+    val contactFirstBaseline = maxOf(taglineBaseline + 54f, margin + logoSize + 52f)
     val headerHeight = if (contactLines.isEmpty()) {
         maxOf(nameLastBaseline, margin + logoSize) + 48f
     } else {
@@ -412,6 +417,10 @@ fun renderInvoiceBitmap(doc: InvoiceDoc, logo: Bitmap? = null): Bitmap {
 
     var y = nameFirstBaseline
     storeNameLines.forEach { line -> canvas.drawText(line, nameX, y, storeNamePaint); y += 56f }
+    // Slogan smaller below the big store name; empty = single line, no gap.
+    if (tagline != null) {
+        canvas.drawText(tagline, nameX, taglineBaseline, paint(30f, gold, bold = true))
+    }
     y = contactFirstBaseline
     contactLines.forEach { line -> canvas.drawText(line, margin, y, contactPaint); y += 38f }
 

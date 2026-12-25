@@ -68,7 +68,16 @@ private fun AuthShell(title: String, subtitle: String, content: @Composable () -
             .padding(20.dp),
         verticalArrangement = Arrangement.Center
     ) {
-        Image(
+        val userLogo = Prefs.user()?.s("logo_url")
+        if (!userLogo.isNullOrBlank()) {
+            NetworkImageFill(
+                if (userLogo.startsWith("http")) userLogo
+                else Prefs.server.trimEnd('/') + "/" + userLogo.trimStart('/'),
+                Modifier.size(104.dp)
+                    .background(Color.White, androidx.compose.foundation.shape.CircleShape)
+                    .align(Alignment.CenterHorizontally)
+            )
+        } else Image(
             painter = painterResource(R.drawable.anysoft_erp_logo),
             contentDescription = "Anysoft ERP logo",
             modifier = Modifier.size(104.dp)
@@ -77,12 +86,21 @@ private fun AuthShell(title: String, subtitle: String, content: @Composable () -
         )
         Spacer(Modifier.height(16.dp))
         Text(
-            "Anysoft ERP",
+            Prefs.user()?.s("store_name")?.takeIf { it.isNotBlank() } ?: "Anysoft ERP",
             color = Color.White,
             fontWeight = FontWeight.ExtraBold,
             fontSize = 28.sp,
             modifier = Modifier.align(Alignment.CenterHorizontally)
         )
+        Prefs.user()?.s("site_tagline")?.takeIf { it.isNotBlank() }?.let { slogan ->
+            Text(
+                slogan,
+                color = Color(0xFFF5B43C),
+                fontWeight = FontWeight.Bold,
+                fontSize = 15.sp,
+                modifier = Modifier.align(Alignment.CenterHorizontally)
+            )
+        }
         Text(
             subtitle,
             color = Color(0xFFCFE2FC),
