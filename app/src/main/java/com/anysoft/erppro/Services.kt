@@ -315,6 +315,7 @@ fun QuickCreateRepairContent(
     var existingCustomerId by remember { mutableStateOf<Int?>(null) }
     var showCustomerPicker by remember { mutableStateOf(false) }
     var brand by remember { mutableStateOf("") }
+    var identifier by remember { mutableStateOf("") }
     var model by remember { mutableStateOf("") }
     var problem by remember { mutableStateOf("") }
     var cost by remember { mutableStateOf("") }
@@ -355,6 +356,8 @@ fun QuickCreateRepairContent(
                             .put("customer_email", customerEmail.trim())
                             .put("device_brand", brand.trim())
                             .put("device_model", model.trim())
+                            .put("imei_serial", identifier.trim())
+                            .put("imei", identifier.trim())
                             .put("problem_description", problem.trim())
                             .put("cost", parseAmount(cost))
                             .put("advance_paid", parseAmount(advance))
@@ -441,6 +444,11 @@ fun QuickCreateRepairContent(
                 )
             }
         }
+        Spacer(Modifier.height(10.dp))
+        FormField(
+            "IMEI / Serial / Vehicle Number", identifier, { identifier = it },
+            modifier = Modifier.testTag("repair-identifier")
+        )
         Spacer(Modifier.height(10.dp))
         FormField(
             "Problem *", problem, { problem = it },
