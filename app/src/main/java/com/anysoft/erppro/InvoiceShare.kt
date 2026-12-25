@@ -436,7 +436,10 @@ fun renderInvoiceBitmap(doc: InvoiceDoc, logo: Bitmap? = null): Bitmap {
         val left = margin + i * (cardW + cardGap)
         canvas.drawRoundRect(RectF(left, y, left + cardW, y + 118f), 18f, 18f, fill(lightBg))
         canvas.drawText(label, left + 24f, y + 44f, paint(24f, grey, bold = true))
-        canvas.drawText(fit(value, metaValuePaint, cardW - 44f), left + 24f, y + 90f, metaValuePaint)
+        var vp = metaValuePaint
+        var vs = 30f
+        while (vs > 21f && vp.measureText(value) > cardW - 44f) { vs -= 2f; vp = paint(vs, ink, bold = true) }
+        canvas.drawText(fit(value, vp, cardW - 44f), left + 24f, y + 90f, vp)
     }
     y += 118f + 54f
 
