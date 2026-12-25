@@ -142,6 +142,19 @@ object Prefs {
             if (value == null) remove("printer_address") else putString("printer_address", value)
         }.apply()
 
+    /** Store/website base for WhatsApp product share links, saved per
+     *  server + login. Default store.anysoft.lk. */
+    private fun storeWebsiteKey(): String =
+        "store_website|" + server + "|" + (savedUsername ?: user()?.s("username") ?: "")
+
+    var storeWebsite: String
+        get() = plain.getString(storeWebsiteKey(), null)?.takeIf { it.isNotBlank() }
+            ?: "store.anysoft.lk"
+        set(value) = plain.edit().apply {
+            if (value.isBlank()) remove(storeWebsiteKey())
+            else putString(storeWebsiteKey(), value.trim())
+        }.commit().let { }
+
     var printerName: String?
         get() = plain.getString("printer_name", null)
         set(value) = plain.edit().apply {

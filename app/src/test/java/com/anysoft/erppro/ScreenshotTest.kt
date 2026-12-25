@@ -487,6 +487,17 @@ class ScreenshotTest {
     }
 
     @Test
+    fun settingsStoreWebsite() {
+        composeRule.setContent {
+            Shell("Settings", "more", back = true) {
+                SettingsScreen(onChangeServer = {}, onLogout = {})
+            }
+        }
+        waitText("Store / Website URL")
+        capture("39-settings-store-website")
+    }
+
+    @Test
     fun productShareCard() {
         val doc = productDetail(1)
         composeRule.setContent {

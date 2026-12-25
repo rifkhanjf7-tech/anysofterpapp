@@ -27,6 +27,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -54,6 +55,7 @@ fun SettingsScreen(onChangeServer: () -> Unit, onLogout: () -> Unit) {
     var message by remember { mutableStateOf<String?>(null) }
     var messageIsError by remember { mutableStateOf(false) }
     var printing by remember { mutableStateOf(false) }
+    var storeWebsite by remember { mutableStateOf(Prefs.storeWebsite) }
     val scope = rememberCoroutineScope()
 
     fun refreshDevices() {
@@ -191,6 +193,38 @@ fun SettingsScreen(onChangeServer: () -> Unit, onLogout: () -> Unit) {
                 }
             }
         }
+        item { SectionTitle("Store / Website URL") }
+        item {
+            AppCard {
+                Column {
+                    Text(
+                        "WhatsApp product share link base. Example: store.anysoft.lk or erp.anysoft.lk/mobileworld",
+                        color = Grey, fontSize = 13.sp
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = storeWebsite,
+                        onValueChange = { storeWebsite = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Store / Website URL") },
+                        placeholder = { Text("store.anysoft.lk") },
+                        singleLine = true,
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp)
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Button(
+                        onClick = {
+                            Prefs.storeWebsite = storeWebsite
+                            storeWebsite = Prefs.storeWebsite
+                            message = "Store website saved: ${Prefs.storeWebsite}"
+                            messageIsError = false
+                        },
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Blue)
+                    ) { Text("Save website URL", fontWeight = FontWeight.Bold) }
+                }
+            }
+        }
         item { SectionTitle("Account") }
         item {
             AppCard {
@@ -199,7 +233,7 @@ fun SettingsScreen(onChangeServer: () -> Unit, onLogout: () -> Unit) {
                     user?.s("username")?.let { KeyValue("Username", it) }
                     user?.s("role")?.let { KeyValue("Role", it) }
                     user?.s("store_name")?.let { KeyValue("Store", it) }
-                    KeyValue("App version", "1.7")
+                    KeyValue("App version", "2.6")
                 }
             }
         }

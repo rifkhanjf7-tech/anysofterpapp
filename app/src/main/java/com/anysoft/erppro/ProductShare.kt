@@ -100,7 +100,26 @@ fun storeProductUrl(p: JSONObject): String {
         .replace(Regex("[^a-z0-9]+"), "-")
         .trim('-')
         .ifBlank { "item" }
-    return "https://store.anysoft.lk/product/$slugBase-${p.i("id")}"
+    val slug = "$slugBase-${p.i("id")}"
+    // ERP store settings website wins if the API sends one; otherwise the
+    // per-login app setting (More > Settings), default store.anysoft.lk.
+    val fromApi = p.optJSONObject("store")?.let { st ->
+        st.s("website_url") ?: st.s("store_website") ?: st.s("website")
+    } ?: p.s("website_url")
+    var base = (fromApi?.takeIf { it.isNotBlank() } ?: Prefs.storeWebsite).trim()
+    if (base.contains("{slug}") || base.contains("{id}")) {
+        return base.replace("{slug}", slug).replace("{id}", p.i("id").toString())
+            .let { if (it.startsWith("http")) it else "https://$it" }
+    }
+    if (!base.startsWith("http://", true) && !base.startsWith("https://", true)) {
+        base = "https://$base"
+    }
+    base = base.trimEnd('/')
+    return when {
+        base.endsWith("/product", true) -> "$base/$slug"
+        base.contains("/product/") -> base // already a full product base
+        else -> "$base/product/$slug"
+    }
 }
 
 /** Approved design: swipe carousel, counter, arrows/dots, thumbnails, tap full view. */
@@ -237,8 +256,10 @@ private fun drawCover(canvas: Canvas, bmp: Bitmap, dst: RectF, radius: Float = 0
 }
 
 /**
- * Beautiful WhatsApp share template card: navy header + logo, main photo,
- * product name/price, variant photos + prices, store link and CTA.
+ * WhatsApp product share template, matching the approved sample: dark navy
+ * + gold poster, logo header, genuine badge, big product photo, centred
+ * name, gold price pill, feature row, variant cards with photos/prices,
+ * order bar with website + WhatsApp number + SHOP NOW.
  */
 fun renderProductShareCard(
     p: JSONObject,
@@ -249,21 +270,24 @@ fun renderProductShareCard(
     val width = 1080
     val margin = 56f
     val contentW = width - margin * 2
-    val variants = p.arr("variants")
-    val navy = android.graphics.Color.rgb(6, 42, 110)
-    val navy2 = android.graphics.Color.rgb(10, 92, 210)
-    val blue = android.graphics.Color.rgb(11, 87, 208)
+    val variants = p.arr("variants").take(4)
+    val navy = android.graphics.Color.rgb(4, 24, 74)
+    val navy2 = android.graphics.Color.rgb(8, 62, 160)
     val ink = android.graphics.Color.rgb(16, 28, 52)
     val grey = android.graphics.Color.rgb(95, 107, 122)
-    val lightBg = android.graphics.Color.rgb(238, 244, 252)
-    val green = android.graphics.Color.rgb(22, 140, 74)
-    val gold = android.graphics.Color.rgb(245, 166, 35)
+    val gold = android.graphics.Color.rgb(245, 180, 60)
+    val goldDark = android.graphics.Color.rgb(214, 144, 20)
     val white = android.graphics.Color.WHITE
+    val lightBlue = android.graphics.Color.rgb(190, 215, 255)
 
-    fun paint(size: Float, color: Int, bold: Boolean = false) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        textSize = size; this.color = color
-        typeface = if (bold) Typeface.create(Typeface.DEFAULT, Typeface.BOLD) else Typeface.DEFAULT
-    }
+    fun paint(size: Float, color: Int, bold: Boolean = false, italic: Boolean = false) =
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = size; this.color = color
+            typeface = Typeface.create(
+                Typeface.DEFAULT,
+                when { bold && italic -> Typeface.BOLD_ITALIC; bold -> Typeface.BOLD; italic -> Typeface.ITALIC; else -> Typeface.NORMAL }
+            )
+        }
     fun fill(color: Int) = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
     fun wrap(text: String, pt: Paint, maxW: Float): List<String> {
         val lines = mutableListOf<String>(); var cur = ""
@@ -275,91 +299,157 @@ fun renderProductShareCard(
         if (cur.isNotEmpty()) lines.add(cur)
         return lines.ifEmpty { listOf("") }
     }
+    fun centred(canvas: Canvas, text: String, y: Float, pt: Paint) {
+        canvas.drawText(text, (width - pt.measureText(text)) / 2f, y, pt)
+    }
 
-    val nameLines = wrap(p.s("name") ?: "-", paint(46f, ink, true), contentW)
-    val variantRows = variants.take(6)
-    var height = 150f + 560f + 36f + nameLines.size * 56f + 70f
-    if (variantRows.isNotEmpty()) height += 54f + variantRows.size * 118f + 20f
-    height += 190f
+    val namePaint = paint(58f, white, bold = true, italic = true)
+    val nameLines = wrap(p.s("name") ?: "-", namePaint, contentW - 40f).take(2)
+    val variantRows = (variants.size + 1) / 2
+    var height = 170f + 600f + nameLines.size * 68f + 56f + 110f + 96f
+    if (variants.isNotEmpty()) height += variantRows * 330f + 24f
+    height += 150f + 64f
     val bitmap = Bitmap.createBitmap(width, height.toInt(), Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
-    canvas.drawColor(white)
-
-    // Header
-    canvas.drawRect(0f, 0f, width.toFloat(), 150f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        shader = LinearGradient(0f, 0f, width.toFloat(), 150f, navy, navy2, Shader.TileMode.CLAMP)
+    canvas.drawRect(0f, 0f, width.toFloat(), height, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        shader = LinearGradient(0f, 0f, width.toFloat(), height, navy, navy2, Shader.TileMode.CLAMP)
     })
-    canvas.drawRect(0f, 150f, width.toFloat(), 158f, fill(gold))
-    val logoRect = RectF(margin, 28f, margin + 94f, 122f)
-    canvas.drawRoundRect(logoRect, 18f, 18f, fill(white))
-    if (logo != null) drawCover(canvas, logo, RectF(logoRect.left + 4f, logoRect.top + 4f, logoRect.right - 4f, logoRect.bottom - 4f), 15f)
-    canvas.drawText("ANYSOFT STORE", margin + 120f, 82f, paint(40f, white, true))
-    canvas.drawText("Quality products • Best prices • Islandwide delivery", margin + 120f, 122f, paint(26f, android.graphics.Color.rgb(207, 226, 252)))
-
-    // Main photo
-    var y = 158f
-    val photoRect = RectF(margin, y + 28f, width - margin, y + 28f + 532f)
-    canvas.drawRoundRect(photoRect, 26f, 26f, fill(lightBg))
-    if (mainPhoto != null) drawCover(canvas, mainPhoto, photoRect, 26f)
-    else canvas.drawText("No photo", width / 2f - 70f, photoRect.centerY(), paint(34f, grey, true))
-    val stock = p.d("stock")
-    val badgeText = if (stock > 0) "✓ In Stock • ${qty(stock)} units" else "Out of Stock"
-    val bp = paint(27f, if (stock > 0) green else android.graphics.Color.rgb(217, 48, 37), true)
-    val bw = bp.measureText(badgeText) + 44f
-    val badge = RectF(width - margin - bw - 18f, photoRect.top + 18f, width - margin - 18f, photoRect.top + 76f)
-    canvas.drawRoundRect(badge, 29f, 29f, fill(white))
-    canvas.drawText(badgeText, badge.left + 22f, badge.top + 39f, bp)
-    y = photoRect.bottom + 36f
-
-    nameLines.forEach { line -> y += 56f; canvas.drawText(line, margin, y - 10f, paint(46f, ink, true)) }
-    y += 66f
-    val priceText = rs(p.d("price"))
-    canvas.drawText(priceText, margin, y, paint(52f, blue, true))
-    if (p.d("web_discount_price") > 0 && p.d("web_discount_price") < p.d("price")) {
-        val old = rs(p.d("web_discount_price"))
-        val op = paint(30f, grey)
-        val ox = margin + paint(52f, blue, true).measureText(priceText) + 24f
-        canvas.drawText(old, ox, y, op)
-        canvas.drawLine(ox, y - 10f, ox + op.measureText(old), y - 10f,
-            Paint(Paint.ANTI_ALIAS_FLAG).apply { color = grey; strokeWidth = 3f })
+    // Gold swoosh arcs
+    val arc = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE; strokeWidth = 4f
+        color = android.graphics.Color.argb(170, 245, 180, 60)
     }
-    val meta = listOfNotNull(p.s("category_name"), p.s("brand_name"), p.s("sku")?.let { "SKU $it" })
-        .joinToString("  •  ")
-    if (meta.isNotBlank()) canvas.drawText(meta, margin, y + 44f, paint(27f, grey))
-    y += 70f
+    canvas.drawArc(RectF(width - 560f, -260f, width + 220f, 420f), 90f, 150f, false, arc)
+    canvas.drawArc(RectF(-420f, height - 620f, 360f, height + 180f), -70f, 140f, false, arc)
+    canvas.drawCircle(width - 120f, 120f, 190f, fill(android.graphics.Color.argb(36, 90, 160, 255)))
 
-    if (variantRows.isNotEmpty()) {
-        y += 54f
-        canvas.drawText("Available Variants", margin, y - 12f, paint(34f, ink, true))
-        variantRows.forEachIndexed { i, v ->
-            val top = y + 14f
-            canvas.drawRoundRect(RectF(margin, top, width - margin, top + 104f), 18f, 18f, fill(lightBg))
-            val thumb = RectF(margin + 14f, top + 12f, margin + 94f, top + 92f)
-            canvas.drawRoundRect(thumb, 14f, 14f, fill(white))
-            variantPhotos.getOrNull(i)?.let { drawCover(canvas, it, thumb, 14f) }
-            canvas.drawText(v.s("variant_name") ?: "Variant", margin + 116f, top + 46f, paint(31f, ink, true))
-            canvas.drawText(
-                if (v.d("stock") > 0) "In stock: ${qty(v.d("stock"))}" else "Out of stock",
-                margin + 116f, top + 84f, paint(26f, grey)
-            )
-            val vp = paint(34f, blue, true)
-            val vt = rs(v.d("price").takeIf { it > 0 } ?: v.d("selling_price"))
-            canvas.drawText(vt, width - margin - 24f - vp.measureText(vt), top + 64f, vp)
-            y = top + 118f
+    // Header: logo + Anysoft Technologies | Genuine badge
+    val logoRect = RectF(margin, 36f, margin + 104f, 140f)
+    if (logo != null) drawCover(canvas, logo, logoRect, 20f)
+    canvas.drawText("Anysoft", margin + 126f, 96f, paint(56f, white, bold = true))
+    canvas.drawText("T E C H N O L O G I E S", margin + 128f, 134f, paint(25f, gold, bold = true))
+    val badge = RectF(width - margin - 268f, 44f, width - margin, 126f)
+    canvas.drawRoundRect(badge, 22f, 22f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE; strokeWidth = 3f; color = gold
+    })
+    canvas.drawText("✓ GENUINE", badge.left + 34f, 82f, paint(30f, white, bold = true))
+    canvas.drawText("PRODUCTS", badge.left + 34f, 116f, paint(30f, white, bold = true))
+
+    // Brand + main photo with glow ring
+    var y = 170f
+    p.s("brand_name")?.takeIf { it.isNotBlank() }?.let {
+        canvas.drawText(it.uppercase(), margin + 30f, y + 54f, paint(34f, white, bold = true))
+    }
+    val photoRect = RectF(margin + 70f, y + 24f, width - margin - 70f, y + 24f + 552f)
+    canvas.drawOval(
+        RectF(photoRect.left + 60f, photoRect.bottom - 66f, photoRect.right - 60f, photoRect.bottom + 26f),
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE; strokeWidth = 6f
+            color = android.graphics.Color.argb(200, 245, 180, 60)
         }
-        y += 20f
+    )
+    if (mainPhoto != null) drawCover(canvas, mainPhoto, photoRect, 30f)
+    else {
+        canvas.drawRoundRect(photoRect, 30f, 30f, fill(android.graphics.Color.argb(50, 255, 255, 255)))
+        centred(canvas, "No photo", photoRect.centerY(), paint(36f, lightBlue, bold = true))
+    }
+    y = photoRect.bottom + 30f
+
+    nameLines.forEach { line -> y += 68f; centred(canvas, line, y - 12f, namePaint) }
+    val sub = listOfNotNull(p.s("category_name"), p.s("brand_name")).joinToString("  •  ")
+    if (sub.isNotBlank()) {
+        y += 56f
+        centred(canvas, sub, y - 10f, paint(36f, gold, italic = true))
+    } else y += 20f
+
+    // Gold price pill
+    y += 24f
+    val priceText = rs(p.d("price"))
+    val pp = paint(62f, gold, bold = true)
+    val pillW = pp.measureText(priceText) + 130f
+    val pill = RectF((width - pillW) / 2f, y, (width + pillW) / 2f, y + 102f)
+    canvas.drawRoundRect(pill, 51f, 51f, fill(android.graphics.Color.rgb(6, 32, 92)))
+    canvas.drawRoundRect(pill, 51f, 51f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE; strokeWidth = 4f; color = gold
+    })
+    centred(canvas, priceText, pill.centerY() + 22f, pp)
+    y = pill.bottom + 28f
+
+    // Feature row
+    val features = listOf(
+        "✓" to "100% Genuine", "🛡" to "Warranty",
+        "🚚" to "Island-wide Delivery", "●" to if (p.d("stock") > 0) "In Stock" else "Order Now"
+    )
+    val colW = contentW / features.size
+    features.forEachIndexed { i, (icon, label) ->
+        val cx = margin + colW * i + colW / 2f
+        canvas.drawCircle(cx, y + 30f, 30f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE; strokeWidth = 3f; color = gold
+        })
+        val ip = paint(30f, gold, bold = true)
+        canvas.drawText(icon, cx - ip.measureText(icon) / 2f, y + 41f, ip)
+        val lp = paint(24f, white, bold = true)
+        wrap(label, lp, colW - 16f).take(2).forEachIndexed { li, line ->
+            canvas.drawText(line, cx - lp.measureText(line) / 2f, y + 92f + li * 28f, lp)
+        }
+    }
+    y += 150f
+
+    // Variant cards (2 per row)
+    if (variants.isNotEmpty()) {
+        val gap = 24f
+        val cardW = (contentW - gap) / 2f
+        variants.forEachIndexed { i, v ->
+            val col = i % 2
+            val row = i / 2
+            val left = margin + col * (cardW + gap)
+            val top = y + row * 330f
+            val card = RectF(left, top, left + cardW, top + 306f)
+            canvas.drawRoundRect(card, 24f, 24f, fill(white))
+            canvas.drawText("%02d".format(i + 1), left + 22f, top + 42f, paint(28f, goldDark, bold = true))
+            val imgRect = RectF(left + 56f, top + 22f, left + cardW - 56f, top + 182f)
+            variantPhotos.getOrNull(i)?.let { drawCover(canvas, it, imgRect, 16f) }
+                ?: mainPhoto?.let { drawCover(canvas, it, imgRect, 16f) }
+            val vName = v.s("variant_name") ?: "Variant"
+            val vp = paint(30f, ink, bold = true)
+            val vLines = wrap(vName, vp, cardW - 36f).take(1)
+            canvas.drawText(vLines[0], left + (cardW - vp.measureText(vLines[0])) / 2f, top + 222f, vp)
+            val vPrice = rs(v.d("price").takeIf { it > 0 } ?: v.d("selling_price"))
+            val vpp = paint(32f, gold, bold = true)
+            val vPillW = vpp.measureText(vPrice) + 64f
+            val vPill = RectF(left + (cardW - vPillW) / 2f, top + 238f, left + (cardW + vPillW) / 2f, top + 292f)
+            canvas.drawRoundRect(vPill, 27f, 27f, fill(navy))
+            canvas.drawText(vPrice, left + (cardW - vpp.measureText(vPrice)) / 2f, vPill.centerY() + 11f, vpp)
+        }
+        y += variantRows * 330f + 24f
     }
 
-    // CTA + link
-    val cta = RectF(margin, y + 18f, width - margin, y + 110f)
-    canvas.drawRoundRect(cta, 20f, 20f, fill(android.graphics.Color.rgb(31, 168, 85)))
-    val ctaText = "Order Now on WhatsApp  •  +94 75 456 7774"
-    val cp = paint(34f, white, true)
-    canvas.drawText(ctaText, (width - cp.measureText(ctaText)) / 2f, cta.centerY() + 12f, cp)
-    val link = storeProductUrl(p).removePrefix("https://")
-    val lp = paint(29f, blue, true)
-    canvas.drawText(link, (width - lp.measureText(link)) / 2f, cta.bottom + 52f, lp)
-    canvas.drawRect(0f, height - 10f, width.toFloat(), height, fill(gold))
+    // Order bar
+    val bar = RectF(margin - 14f, y + 10f, width - margin + 14f, y + 126f)
+    canvas.drawRoundRect(bar, 58f, 58f, fill(android.graphics.Color.rgb(8, 52, 140)))
+    canvas.drawRoundRect(bar, 58f, 58f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE; strokeWidth = 4f; color = gold
+    })
+    val site = storeProductUrl(p).removePrefix("https://").removePrefix("http://")
+        .substringBefore("/product/")
+    canvas.drawText("Order now:", bar.left + 44f, bar.top + 48f, paint(30f, gold, italic = true))
+    val sitePaint = paint(38f, white, bold = true)
+    var siteSize = 38f
+    var sp = sitePaint
+    while (siteSize > 22f && sp.measureText(site) > 400f) { siteSize -= 2f; sp = paint(siteSize, white, bold = true) }
+    canvas.drawText(site, bar.left + 44f, bar.top + 96f, sp)
+    canvas.drawCircle(bar.left + 500f, bar.centerY(), 34f, fill(android.graphics.Color.rgb(37, 211, 102)))
+    val wa = paint(34f, white, bold = true)
+    canvas.drawText("✆", bar.left + 500f - wa.measureText("✆") / 2f, bar.centerY() + 12f, wa)
+    canvas.drawText("+94 75 456 7774", bar.left + 548f, bar.centerY() + 13f, paint(36f, white, bold = true))
+    val shop = RectF(bar.right - 218f, bar.centerY() - 34f, bar.right - 26f, bar.centerY() + 34f)
+    canvas.drawRoundRect(shop, 34f, 34f, fill(gold))
+    canvas.drawText("SHOP NOW ›", shop.left + 26f, shop.centerY() + 11f, paint(28f, ink, bold = true))
+    y = bar.bottom + 18f
+    centred(
+        canvas, "• 100% Genuine Product  •  Island-wide Delivery  •  Warranty Available •",
+        y + 36f, paint(26f, lightBlue)
+    )
     return bitmap
 }
 
