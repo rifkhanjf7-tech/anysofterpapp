@@ -576,6 +576,48 @@ class ScreenshotTest {
         capture("41-product-share-card-many-variants")
     }
 
+    private fun shareDoc(): JSONObject = productDetail(1).put(
+        "store", JSONObject()
+            .put("store_name", "Anysoft")
+            .put("site_tagline", "Technologies")
+            .put("website_url", "store.anysoft.lk")
+    )
+
+    @Test
+    fun shareTemplatePicker() {
+        composeRule.setContent {
+            Shell("Share Template", "products", back = true) {
+                ShareTemplatePicker(shareDoc(), null, listOf(null, null, null), null, onShare = { _, _ -> }, onDismiss = {})
+            }
+        }
+        waitText("Choose share template")
+        capture("42-share-template-picker")
+    }
+
+    @Test
+    fun shareTemplateCleanWhite() { shareTemplateShot(ShareTemplate.CleanWhite, "43-share-template-clean-white") }
+
+    @Test
+    fun shareTemplateDarkLuxury() { shareTemplateShot(ShareTemplate.DarkLuxury, "44-share-template-dark-luxury") }
+
+    @Test
+    fun shareTemplateGreenOffer() { shareTemplateShot(ShareTemplate.GreenOffer, "45-share-template-green-offer") }
+
+    private fun shareTemplateShot(template: ShareTemplate, name: String) {
+        composeRule.setContent {
+            Shell("Share Card", "products", back = true) {
+                androidx.compose.foundation.Image(
+                    bitmap = renderProductShareCard(shareDoc(), null, listOf(null, null, null), null, template).asImageBitmap(),
+                    contentDescription = template.label,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = androidx.compose.ui.layout.ContentScale.Fit
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        capture(name)
+    }
+
     @Test
     fun purchaseProductSuggestions() {
         composeRule.setContent {
