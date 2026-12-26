@@ -182,6 +182,13 @@ class ScreenshotTest {
     }
 
     @Test
+    fun splash() {
+        composeRule.setContent { SplashScreen() }
+        waitText("Anysoft ERP")
+        capture("00-splash")
+    }
+
+    @Test
     fun dashboard() {
         composeRule.setContent {
             Shell("Dashboard", "dashboard") {

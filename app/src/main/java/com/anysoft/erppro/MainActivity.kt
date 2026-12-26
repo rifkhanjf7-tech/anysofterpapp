@@ -390,7 +390,8 @@ private fun MainShell(onLogout: () -> Unit, onChangeServer: () -> Unit) {
                 tab == "dashboard" -> DashboardScreen(
                     onOpenTab = { openTab(it) },
                     onOpenProduct = { productId = it },
-                    onOpenSale = { saleId = it }
+                    onOpenSale = { saleId = it },
+                    onOpenNotifications = { secondary = "notifications" }
                 )
                 tab == "pos" -> PosScreen()
                 tab == "products" -> ProductsScreen(

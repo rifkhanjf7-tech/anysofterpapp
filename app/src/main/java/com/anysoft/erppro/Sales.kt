@@ -138,7 +138,7 @@ fun OrdersScreen(isPurchase: Boolean, onOpen: (Int) -> Unit, onCreate: (() -> Un
                                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                     o.s("order_source")?.let { Badge(it, BlueLight, Blue) }
                                     StatusBadge(o.s("status"))
-                                    { val src=o.s("order_source")?.lowercase(); val ds=o.s("delivery_status"); if ((src==null||src=="pos") && ds?.lowercase()!="cancelled") StatusBadge("delivered") else ds?.let { StatusBadge(it) } }
+                                    run { val src=o.s("order_source")?.lowercase(); val ds=o.s("delivery_status"); if ((src==null||src=="pos") && ds?.lowercase()!="cancelled") StatusBadge("delivered") else ds?.let { StatusBadge(it) } }
                                 }
                             }
                         }
@@ -398,7 +398,7 @@ fun OrderDetailScreen(isPurchase: Boolean, orderId: Int, onDeleted: () -> Unit =
                                     KeyValue("Salesman", it)
                                 }
                                 o.s("order_source")?.let { KeyValue("Source", it) }
-                                { val src=o.s("order_source")?.lowercase(); val ds=o.s("delivery_status"); KeyValue("Delivery", if ((src==null||src=="pos") && ds?.lowercase()!="cancelled") "delivered" else (ds ?: "-")) }
+                                run { val src=o.s("order_source")?.lowercase(); val ds=o.s("delivery_status"); KeyValue("Delivery", if ((src==null||src=="pos") && ds?.lowercase()!="cancelled") "delivered" else (ds ?: "-")) }
                             }
                         }
                     }

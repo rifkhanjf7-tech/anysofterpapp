@@ -2,6 +2,7 @@
 
 package com.anysoft.erppro
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -19,6 +20,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Assessment
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.ReceiptLong
@@ -42,6 +44,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -52,11 +55,13 @@ import org.json.JSONObject
 fun DashboardScreen(
     onOpenTab: (String) -> Unit,
     onOpenProduct: (Int) -> Unit,
-    onOpenSale: (Int) -> Unit
+    onOpenSale: (Int) -> Unit,
+    onOpenNotifications: () -> Unit = {}
 ) {
     var data by remember { mutableStateOf<JSONObject?>(null) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
+    var unread by remember { mutableStateOf(Prefs.notifLastUnread) }
     val user = Prefs.user()
     val scope = rememberCoroutineScope()
 
@@ -72,7 +77,10 @@ fun DashboardScreen(
         }
     }
 
-    LaunchedEffect(Unit) { load() }
+    LaunchedEffect(Unit) {
+        load()
+        try { val n = Api.get("notifications") as JSONObject; unread = n.i("unread_count"); Prefs.notifLastUnread = unread } catch (_: Exception) {}
+    }
 
     Refreshable(onRefresh = { load() }) {
         when {
@@ -88,12 +96,30 @@ fun DashboardScreen(
                     item {
                         val name = user?.s("username") ?: ""
                         val company = user?.s("company_name") ?: user?.s("store_name") ?: "Anysoft ERP"
-                        Column {
-                            Text(
-                                if (name.isNotBlank()) "Hello, $name" else "Hello",
-                                fontWeight = FontWeight.ExtraBold, fontSize = 22.sp, color = Ink
-                            )
-                            Text(company, color = Grey, fontSize = 13.sp)
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    if (name.isNotBlank()) "Hello, $name" else "Hello",
+                                    fontWeight = FontWeight.ExtraBold, fontSize = 22.sp, color = Ink
+                                )
+                                Text(company, color = Grey, fontSize = 13.sp)
+                            }
+                            Box(
+                                Modifier.size(48.dp).background(BlueLight, RoundedCornerShape(16.dp))
+                                    .clickable { onOpenNotifications() },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Filled.Notifications, "Notifications", tint = Blue, modifier = Modifier.size(26.dp))
+                                if (unread > 0) {
+                                    Box(
+                                        Modifier.align(Alignment.TopEnd).padding(4.dp)
+                                            .background(Color(0xFFD32F2F), RoundedCornerShape(10.dp))
+                                            .padding(horizontal = 5.dp, vertical = 1.dp)
+                                    ) {
+                                        Text(if (unread > 99) "99+" else "$unread", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
                         }
                     }
                     item {
@@ -309,5 +335,23 @@ private fun HeroStat(label: String, value: String, modifier: Modifier) {
             value, color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp,
             maxLines = 1, overflow = TextOverflow.Ellipsis
         )
+    }
+}
+
+@Composable
+fun SplashScreen() {
+    Box(
+        Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(BlueDark, Blue))),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Image(
+                painterResource(R.drawable.splash_logo), "Anysoft ERP",
+                Modifier.size(220.dp).background(Color.White, RoundedCornerShape(110.dp)).padding(8.dp)
+            )
+            Spacer(Modifier.height(18.dp))
+            Text("Anysoft ERP", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold)
+            Text("Business, beautifully managed", color = Color(0xFFCFE2FC), fontSize = 14.sp)
+        }
     }
 }
