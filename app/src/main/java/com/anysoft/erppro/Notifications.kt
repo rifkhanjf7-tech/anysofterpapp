@@ -146,9 +146,14 @@ fun scheduleNotificationWork(context: Context) {
             Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
         )
         .build()
-    WorkManager.getInstance(context).enqueueUniquePeriodicWork(
-        "erp-notifications", ExistingPeriodicWorkPolicy.KEEP, request
-    )
+    try {
+        WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+            "erp-notifications", ExistingPeriodicWorkPolicy.KEEP, request
+        )
+    } catch (e: Exception) {
+        // WorkManager not initialised (tests / restricted device):
+        // in-app polling still works.
+    }
 }
 
 fun showSystemNotification(context: Context, title: String, body: String, unread: Int) {
@@ -242,7 +247,11 @@ fun NotificationsScreen() {
                 context, Manifest.permission.POST_NOTIFICATIONS
             ) != PackageManager.PERMISSION_GRANTED
         ) {
-            permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            try {
+                permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } catch (e: Exception) {
+                // permission prompt unavailable; list still works
+            }
         }
     }
 
