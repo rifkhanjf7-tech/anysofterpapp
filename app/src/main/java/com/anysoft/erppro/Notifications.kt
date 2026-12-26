@@ -21,6 +21,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -348,8 +349,9 @@ fun NotificationsScreen() {
                 OutlinedButton(
                     onClick = { scope.launch { load() } },
                     modifier = Modifier.weight(1f).height(46.dp),
-                    shape = RoundedCornerShape(12.dp)
-                ) { Text("Refresh", fontWeight = FontWeight.Bold, maxLines = 1) }
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 4.dp)
+                ) { Text("Refresh", fontWeight = FontWeight.Bold, maxLines = 1, fontSize = 13.sp) }
                 Button(
                     onClick = {
                         scope.launch {
@@ -364,6 +366,7 @@ fun NotificationsScreen() {
                     enabled = unread > 0,
                     modifier = Modifier.weight(1f).height(46.dp),
                     shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 4.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Blue)
                 ) { Text("Mark all read", fontWeight = FontWeight.Bold) }
             }
@@ -579,8 +582,9 @@ fun NotificationDiagnosticsCard() {
                     },
                     modifier = Modifier.weight(1f).height(46.dp),
                     shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 4.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Blue)
-                ) { Text("Local test", fontWeight = FontWeight.Bold, maxLines = 1) }
+                ) { Text("Local test", fontWeight = FontWeight.Bold, maxLines = 1, fontSize = 13.sp) }
                 OutlinedButton(
                     onClick = {
                         sending = true
@@ -608,8 +612,9 @@ fun NotificationDiagnosticsCard() {
                     },
                     enabled = !sending,
                     modifier = Modifier.weight(1f).height(46.dp),
-                    shape = RoundedCornerShape(12.dp)
-                ) { Text("Server test", fontWeight = FontWeight.Bold, maxLines = 1) }
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 4.dp)
+                ) { Text("Server test", fontWeight = FontWeight.Bold, maxLines = 1, fontSize = 13.sp) }
             }
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -629,7 +634,7 @@ fun NotificationDiagnosticsCard() {
                         },
                         modifier = Modifier.weight(1f).height(46.dp),
                         shape = RoundedCornerShape(12.dp)
-                    ) { Text("Allow", fontWeight = FontWeight.Bold, maxLines = 1) }
+                    ) { Text("Allow", fontWeight = FontWeight.Bold, maxLines = 1, fontSize = 13.sp) }
                 }
                 OutlinedButton(
                     onClick = {
@@ -645,13 +650,15 @@ fun NotificationDiagnosticsCard() {
                         }
                     },
                     modifier = Modifier.weight(1f).height(46.dp),
-                    shape = RoundedCornerShape(12.dp)
-                ) { Text("Battery", fontWeight = FontWeight.Bold, maxLines = 1) }
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 4.dp)
+                ) { Text("Battery", fontWeight = FontWeight.Bold, maxLines = 1, fontSize = 13.sp) }
                 OutlinedButton(
                     onClick = { refresh++ },
                     modifier = Modifier.weight(1f).height(46.dp),
-                    shape = RoundedCornerShape(12.dp)
-                ) { Text("Refresh", fontWeight = FontWeight.Bold, maxLines = 1) }
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 4.dp)
+                ) { Text("Refresh", fontWeight = FontWeight.Bold, maxLines = 1, fontSize = 13.sp) }
             }
             Spacer(Modifier.height(6.dp))
             Text(
