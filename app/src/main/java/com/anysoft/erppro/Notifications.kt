@@ -1,0 +1,462 @@
+@file:OptIn(ExperimentalMaterial3Api::class)
+
+package com.anysoft.erppro
+
+import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.media.RingtoneManager
+import android.media.ToneGenerator
+import android.media.AudioManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import org.json.JSONObject
+import java.util.concurrent.TimeUnit
+
+/** Notification types generated server-side (API 3.2). */
+val NOTIFICATION_TYPES = listOf(
+    "web_order" to "Web orders",
+    "low_stock" to "Low stock",
+    "service_ready" to "Service ready",
+    "service_delivery" to "Service delivery",
+    "customer_due" to "Customer dues",
+    "cheque_due" to "Cheque dues",
+    "daily_summary" to "Daily summary"
+)
+
+fun notificationTypeLabel(type: String): String =
+    NOTIFICATION_TYPES.firstOrNull { it.first == type }?.second
+        ?: type.replace('_', ' ').replaceFirstChar { it.uppercase() }
+
+/** Short beep when a new notification arrives while the app is open. */
+fun playNotificationSound() {
+    try {
+        val tone = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 70)
+        tone.startTone(ToneGenerator.TONE_PROP_BEEP, 220)
+    } catch (e: Exception) {
+        // sound is best-effort
+    }
+}
+
+/**
+ * Background check (no Firebase config in this build, so WorkManager):
+ * every 15 minutes (platform minimum) poll notifications, and post a
+ * system notification when the unread count grows. Sound follows the
+ * in-app setting via two channels (sound / silent).
+ */
+class NotificationWorker(
+    context: Context,
+    params: WorkerParameters
+) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result {
+        if (!Prefs.notifEnabled) return Result.success()
+        if (Prefs.token.isNullOrBlank()) return Result.success()
+        return try {
+            val data = Api.getRoute("notifications&limit=20") as? JSONObject
+                ?: return Result.retry()
+            val unread = data.i("unread_count")
+            val lastSeen = Prefs.notifLastUnread
+            Prefs.notifLastUnread = unread
+            if (unread > lastSeen) {
+                val rows = data.arr("notifications")
+                    .filter { !it.b("is_read") }
+                    .filter { Prefs.notifTypeEnabled(it.s("type") ?: "system") }
+                val first = rows.firstOrNull()
+                if (first != null) {
+                    showSystemNotification(
+                        applicationContext,
+                        first.s("title") ?: "Anysoft ERP",
+                        first.s("message") ?: "$unread unread notification(s)",
+                        unread
+                    )
+                }
+            }
+            Result.success()
+        } catch (e: Exception) {
+            Result.retry()
+        }
+    }
+}
+
+fun scheduleNotificationWork(context: Context) {
+    val request = PeriodicWorkRequestBuilder<NotificationWorker>(15, TimeUnit.MINUTES)
+        .setConstraints(
+            Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
+        )
+        .build()
+    WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+        "erp-notifications", ExistingPeriodicWorkPolicy.KEEP, request
+    )
+}
+
+fun showSystemNotification(context: Context, title: String, body: String, unread: Int) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+        ContextCompat.checkSelfPermission(
+            context, Manifest.permission.POST_NOTIFICATIONS
+        ) != PackageManager.PERMISSION_GRANTED
+    ) {
+        return
+    }
+    val sound = Prefs.notifSound
+    val channelId = if (sound) "erp_alerts_sound" else "erp_alerts_silent"
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        val channel = NotificationChannel(
+            channelId, "ERP alerts", NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            description = "Web orders, low stock, service, dues and daily summary"
+            if (sound) {
+                setSound(
+                    RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION),
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_NOTIFICATION).build()
+                )
+            } else {
+                setSound(null, null)
+            }
+        }
+        manager?.createNotificationChannel(channel)
+    }
+    val intent = Intent(context, MainActivity::class.java).apply {
+        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+    }
+    val pending = PendingIntent.getActivity(
+        context, 1001, intent,
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
+    val notification = NotificationCompat.Builder(context, channelId)
+        .setSmallIcon(R.drawable.ic_launcher_foreground)
+        .setContentTitle(title)
+        .setContentText(body)
+        .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+        .setNumber(unread)
+        .setAutoCancel(true)
+        .setContentIntent(pending)
+        .setPriority(NotificationCompat.PRIORITY_HIGH)
+        .apply {
+            if (sound) setDefaults(NotificationCompat.DEFAULT_SOUND)
+        }
+        .build()
+    try {
+        NotificationManagerCompat.from(context).notify(1001, notification)
+    } catch (e: SecurityException) {
+        // permission revoked between check and post
+    }
+}
+
+@Composable
+private fun NotifSwitch(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(label, Modifier.weight(1f), color = Ink, fontWeight = FontWeight.SemiBold)
+        Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
+
+/**
+ * Notifications page: list (read/unread), mark read / mark all, type
+ * filter, and settings (enable, sound, per-type). Polls every 60s while
+ * open and beeps on new unread when sound is on.
+ */
+@Composable
+fun NotificationsScreen() {
+    val context = LocalContext.current
+    var rows by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var unread by remember { mutableStateOf(0) }
+    var loading by remember { mutableStateOf(true) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var filter by remember { mutableStateOf<String?>(null) } // null=all, "unread", or type
+    val scope = rememberCoroutineScope()
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { }
+    LaunchedEffect(Unit) {
+        scheduleNotificationWork(context)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(
+                context, Manifest.permission.POST_NOTIFICATIONS
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    suspend fun load(first: Boolean = false) {
+        try {
+            val data = Api.getRoute("notifications&limit=50") as? JSONObject
+            if (data != null) {
+                val newUnread = data.i("unread_count")
+                if (!first && newUnread > unread && Prefs.notifEnabled && Prefs.notifSound) {
+                    playNotificationSound()
+                }
+                rows = data.arr("notifications")
+                unread = newUnread
+                Prefs.notifLastUnread = newUnread
+                error = null
+            }
+        } catch (e: Exception) {
+            error = e.message ?: "Could not load notifications."
+        } finally {
+            loading = false
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        load(first = true)
+        while (true) {
+            delay(60_000)
+            load()
+        }
+    }
+
+    val visible = rows.filter { row ->
+        when (filter) {
+            null -> true
+            "unread" -> !row.b("is_read")
+            else -> row.s("type") == filter
+        }
+    }
+
+    LazyColumn(
+        Modifier.fillMaxSize().padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        item { Spacer(Modifier.height(4.dp)) }
+        if (error != null) {
+            item { MessageBanner(error, isError = true) }
+        }
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "$unread unread",
+                        color = if (unread > 0) Red else Green,
+                        fontWeight = FontWeight.Bold, fontSize = 17.sp
+                    )
+                    Text(
+                        "Web orders, low stock, service, dues, cheques, daily summary",
+                        color = Grey, fontSize = 13.sp
+                    )
+                }
+                if (loading) {
+                    CircularProgressIndicator(color = Blue, modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+                }
+            }
+        }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedButton(
+                    onClick = { scope.launch { load() } },
+                    modifier = Modifier.weight(1f).height(46.dp),
+                    shape = RoundedCornerShape(12.dp)
+                ) { Text("Refresh", fontWeight = FontWeight.Bold) }
+                Button(
+                    onClick = {
+                        scope.launch {
+                            try {
+                                Api.postRoute("notifications/read-all", JSONObject())
+                                load()
+                            } catch (e: Exception) {
+                                error = e.message ?: "Could not mark all read."
+                            }
+                        }
+                    },
+                    enabled = unread > 0,
+                    modifier = Modifier.weight(1f).height(46.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Blue)
+                ) { Text("Mark all read", fontWeight = FontWeight.Bold) }
+            }
+        }
+        item {
+            val chips = listOf<Pair<String?, String>>(
+                null to "All", "unread" to "Unread"
+            ) + NOTIFICATION_TYPES.map { it.first as String? to it.second }
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(chips) { (value, label) ->
+                            FilterChip(
+                                selected = filter == value,
+                                onClick = { filter = value },
+                                label = { Text(label, maxLines = 1) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = Blue,
+                                    selectedLabelColor = Color.White,
+                                    containerColor = Color.White
+                                )
+                            )
+                }
+            }
+        }
+        if (visible.isEmpty() && !loading) {
+            item {
+                AppCard {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = Green)
+                        Spacer(Modifier.width(10.dp))
+                        Text("No notifications here.", color = Grey)
+                    }
+                }
+            }
+        }
+        items(visible.size) { idx ->
+            val row = visible[idx]
+            val isRead = row.b("is_read")
+            AppCard(onClick = {
+                if (!isRead) {
+                    scope.launch {
+                        try {
+                            Api.postRoute(
+                                "notifications/read",
+                                JSONObject().put("id", row.i("id"))
+                            )
+                            load()
+                        } catch (e: Exception) {
+                            error = e.message ?: "Could not mark read."
+                        }
+                    }
+                }
+            }) {
+                Row {
+                    Column(
+                        Modifier.size(42.dp).clip(CircleShape)
+                            .background(if (isRead) GreyLight else AmberLight),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            Icons.Filled.Notifications, contentDescription = null,
+                            tint = if (isRead) Grey else Amber,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            row.s("title") ?: "Notification",
+                            color = Ink,
+                            fontWeight = if (isRead) FontWeight.Normal else FontWeight.Bold
+                        )
+                        Text(
+                            row.s("message") ?: "",
+                            color = Grey, fontSize = 13.sp
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "${notificationTypeLabel(row.s("type") ?: "system")} • " +
+                                prettyDateTime(row.s("created_at")) +
+                                if (isRead) " • Read" else " • Unread — tap to mark read",
+                            color = if (isRead) Grey else Red, fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+        }
+        item { SectionTitle("Notification settings") }
+        item { NotificationSettingsCard() }
+        item { Spacer(Modifier.height(16.dp)) }
+    }
+}
+
+
+/** Settings card (also screenshot-tested on its own). */
+@Composable
+fun NotificationSettingsCard() {
+    val context = LocalContext.current
+    var enabled by remember { mutableStateOf(Prefs.notifEnabled) }
+    var sound by remember { mutableStateOf(Prefs.notifSound) }
+    var typeStates by remember {
+        mutableStateOf(NOTIFICATION_TYPES.associate { it.first to Prefs.notifTypeEnabled(it.first) })
+    }
+    AppCard {
+        Column {
+            NotifSwitch("Notifications enabled", enabled) {
+                enabled = it
+                Prefs.notifEnabled = it
+                if (it) scheduleNotificationWork(context)
+            }
+            NotifSwitch("Sound", sound) {
+                sound = it
+                Prefs.notifSound = it
+                if (it) playNotificationSound()
+            }
+            Text(
+                "Background check every 15 minutes. No Firebase in this " +
+                    "build, so alerts arrive by polling, not instant push.",
+                color = Grey, fontSize = 13.sp
+            )
+            Spacer(Modifier.height(6.dp))
+            NOTIFICATION_TYPES.forEach { (type, label) ->
+                NotifSwitch(label, typeStates[type] != false) { checked ->
+                    typeStates = typeStates + (type to checked)
+                    Prefs.setNotifTypeEnabled(type, checked)
+                }
+            }
+        }
+    }
+}

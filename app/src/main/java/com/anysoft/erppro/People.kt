@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Logout
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material.icons.filled.Store
@@ -307,6 +308,25 @@ fun MoreScreen(
     onLogout: () -> Unit
 ) {
     val user = Prefs.user()
+    var notifUnread by remember { mutableStateOf(Prefs.notifLastUnread) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            try {
+                val data = Api.getRoute("notifications&limit=1") as? JSONObject
+                if (data != null) {
+                    val count = data.i("unread_count")
+                    if (count > notifUnread && Prefs.notifEnabled && Prefs.notifSound) {
+                        playNotificationSound()
+                    }
+                    notifUnread = count
+                    Prefs.notifLastUnread = count
+                }
+            } catch (e: Exception) {
+                // badge polling is best-effort
+            }
+            delay(60_000)
+        }
+    }
     LazyColumn(
         Modifier.fillMaxSize().padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -463,6 +483,11 @@ fun MoreScreen(
                 Column {
                     MoreRow(Icons.Filled.Settings, "Settings & Printer", "Bluetooth thermal printer setup") { onOpenTab("settings") }
                     MoreRow(Icons.Filled.Description, "Invoice Settings", "Logo, fonts, paper, QR and stamp") { onOpenTab("invoice-settings") }
+                    MoreRow(
+                        Icons.Filled.Notifications, "Notifications",
+                        "Web orders, low stock, service, dues and summary",
+                        badgeCount = notifUnread
+                    ) { onOpenTab("notifications") }
                     if (isAdmin()) {
                         MoreRow(Icons.Filled.People, "Users & Roles", "User accounts and access matrix", comingSoon = true) {}
                         MoreRow(Icons.Filled.Settings, "Store & Tax Settings", "Store profile and tax rules", comingSoon = true) {}
@@ -477,7 +502,7 @@ fun MoreScreen(
                     KeyValue("Server", Prefs.server)
                     user?.s("username")?.let { KeyValue("Username", it) }
                     user?.s("role")?.let { KeyValue("Role", it) }
-                    KeyValue("App version", "3.1")
+                    KeyValue("App version", "3.2")
                 }
             }
         }
@@ -500,6 +525,7 @@ private fun MoreRow(
     subtitle: String,
     tint: Color = Blue,
     comingSoon: Boolean = false,
+    badgeCount: Int = 0,
     onClick: () -> Unit
 ) {
     Row(
@@ -522,6 +548,10 @@ private fun MoreRow(
                 color = if (comingSoon) Grey else if (tint == Red) Red else Ink
             )
             Text(subtitle, color = Grey, fontSize = 12.sp)
+        }
+        if (badgeCount > 0) {
+            Badge(badgeCount.toString(), RedLight, Red)
+            Spacer(Modifier.width(6.dp))
         }
         if (comingSoon) {
             Badge("Coming soon", GreyLight, Grey)

@@ -233,7 +233,7 @@ fun SettingsScreen(onChangeServer: () -> Unit, onLogout: () -> Unit) {
                     user?.s("username")?.let { KeyValue("Username", it) }
                     user?.s("role")?.let { KeyValue("Role", it) }
                     user?.s("store_name")?.let { KeyValue("Store", it) }
-                    KeyValue("App version", "3.1")
+                    KeyValue("App version", "3.2")
                 }
             }
         }

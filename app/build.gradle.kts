@@ -12,8 +12,8 @@ android {
         applicationId = "com.anysoft.erppro"
         minSdk = 24
         targetSdk = 34
-        versionCode = 22
-        versionName = "3.1"
+        versionCode = 23
+        versionName = "3.2"
     }
 
     buildTypes {
@@ -70,6 +70,7 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")
     implementation("androidx.security:security-crypto:1.0.0")
+    implementation("androidx.work:work-runtime-ktx:2.9.0")
 
     // Screenshot tests (Roborazzi + Robolectric), run in CI only.
     testImplementation("junit:junit:4.13.2")

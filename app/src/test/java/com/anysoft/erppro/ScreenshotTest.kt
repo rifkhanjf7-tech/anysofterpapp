@@ -1057,7 +1057,7 @@ class ScreenshotTest {
         }
         waitText("Invoice preview")
         capture("49-invoice-settings")
-        composeRule.onNodeWithText("Show logo").performScrollTo()
+        composeRule.onNodeWithText("Logo & fonts").performScrollTo()
         composeRule.waitForIdle()
         capture("50-invoice-settings-controls")
     }
@@ -1085,9 +1085,58 @@ class ScreenshotTest {
         capture("51-invoice-settings-off")
     }
 
+    @Test
+    fun notificationsListSettings() {
+        composeRule.setContent {
+            Shell("Notifications", "more", back = true) { NotificationsScreen() }
+        }
+        waitText("New web order WEB-INV-2026120001")
+        capture("52-notifications-list")
+    }
+
+    @Test
+    fun notificationSettingsCard() {
+        composeRule.setContent {
+            Shell("Notifications", "more", back = true) {
+                Box(Modifier.padding(16.dp)) { NotificationSettingsCard() }
+            }
+        }
+        waitText("Notifications enabled")
+        capture("53-notification-settings")
+    }
+
     private fun fakeResponse(path: String, method: String = "GET"): Any? {
         val route = path.substringAfter("route=", path).substringBefore("&")
         return when {
+            route == "notifications" -> JSONObject()
+                .put("unread_count", 3)
+                .put(
+                    "notifications", JSONArray()
+                        .put(
+                            JSONObject().put("id", 5).put("type", "web_order")
+                                .put("title", "New web order WEB-INV-2026120001")
+                                .put("message", "Walking Customer ordered Rs. 9,250.00 online. Approve it in Web Orders.")
+                                .put("is_read", false).put("created_at", "2026-12-26 15:30:00")
+                        )
+                        .put(
+                            JSONObject().put("id", 4).put("type", "low_stock")
+                                .put("title", "Low stock: Anker 737 Power Bank")
+                                .put("message", "Only 1 left (alert at 5). SKU ANK-737-140W")
+                                .put("is_read", false).put("created_at", "2026-12-26 09:00:00")
+                        )
+                        .put(
+                            JSONObject().put("id", 3).put("type", "service_ready")
+                                .put("title", "Service ready JOB-0012")
+                                .put("message", "Customer phone screen repair is ready. Balance due Rs. 1,500.00.")
+                                .put("is_read", false).put("created_at", "2026-12-26 08:15:00")
+                        )
+                        .put(
+                            JSONObject().put("id", 2).put("type", "daily_summary")
+                                .put("title", "Daily summary 2026-12-25")
+                                .put("message", "Sales 6 / Rs. 125,500.00, expenses Rs. 3,500.00, web orders waiting 1.")
+                                .put("is_read", true).put("created_at", "2026-12-25 21:00:00")
+                        )
+                )
             route == "settings/invoice" -> JSONObject()
                 .put("can_edit", true)
                 .put(

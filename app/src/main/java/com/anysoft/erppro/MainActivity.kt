@@ -45,6 +45,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Prefs.init(this)
+        if (Prefs.notifEnabled) scheduleNotificationWork(this)
         setContent {
             MaterialTheme(
                 colorScheme = lightColorScheme(
@@ -172,7 +173,7 @@ private fun MainShell(onLogout: () -> Unit, onChangeServer: () -> Unit) {
         when (key) {
             "customers", "suppliers", "purchases", "quotations",
             "brands", "categories", "units", "reports", "settings", "expenses",
-            "invoice-settings" -> secondary = key
+            "invoice-settings", "notifications" -> secondary = key
             else -> {
                 secondary = null
                 tab = key
@@ -198,6 +199,7 @@ private fun MainShell(onLogout: () -> Unit, onChangeServer: () -> Unit) {
         secondary == "reports" -> "Reports"
         secondary == "settings" -> "Settings & Printer"
         secondary == "invoice-settings" -> "Invoice Settings"
+        secondary == "notifications" -> "Notifications"
         secondary == "expenses" -> "Expenses"
         else -> tabs.firstOrNull { it.key == tab }?.label ?: "Anysoft ERP"
     }
@@ -331,6 +333,7 @@ private fun MainShell(onLogout: () -> Unit, onChangeServer: () -> Unit) {
                 secondary == "reports" -> ReportsScreen()
                 secondary == "expenses" -> ExpensesScreen()
                 secondary == "invoice-settings" -> InvoiceSettingsScreen()
+                secondary == "notifications" -> NotificationsScreen()
                 secondary == "settings" -> SettingsScreen(
                     onChangeServer = onChangeServer,
                     onLogout = onLogout

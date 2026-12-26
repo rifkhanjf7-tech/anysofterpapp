@@ -155,6 +155,25 @@ object Prefs {
             else putString(storeWebsiteKey(), value.trim())
         }.commit().let { }
 
+    // Notification settings (v3.2, local): enable, sound, per-type, last unread.
+    var notifEnabled: Boolean
+        get() = plain.getBoolean("notif_enabled", true)
+        set(value) = plain.edit().putBoolean("notif_enabled", value).apply()
+
+    var notifSound: Boolean
+        get() = plain.getBoolean("notif_sound", true)
+        set(value) = plain.edit().putBoolean("notif_sound", value).apply()
+
+    fun notifTypeEnabled(type: String): Boolean =
+        plain.getBoolean("notif_type_$type", true)
+
+    fun setNotifTypeEnabled(type: String, enabled: Boolean) =
+        plain.edit().putBoolean("notif_type_$type", enabled).apply()
+
+    var notifLastUnread: Int
+        get() = plain.getInt("notif_last_unread", 0)
+        set(value) = plain.edit().putInt("notif_last_unread", value).apply()
+
     var printerName: String?
         get() = plain.getString("printer_name", null)
         set(value) = plain.edit().apply {
