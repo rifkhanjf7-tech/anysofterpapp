@@ -152,10 +152,12 @@ private fun ExpenseListScreen(
             ) {
                 item { Spacer(Modifier.height(4.dp)) }
                 item {
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        StatCard("Total Expenses", rs(total), Modifier.weight(1.2f), Red)
-                        StatCard("Cash", rs(cashTotal), Modifier.weight(1f))
-                        StatCard("Bank / Cheque", rs(bankTotal), Modifier.weight(1f))
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        StatCard("Total Expenses", rs(total), Modifier.fillMaxWidth(), Red)
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            StatCard("Cash", rs(cashTotal), Modifier.weight(1f))
+                            StatCard("Bank / Cheque", rs(bankTotal), Modifier.weight(1f))
+                        }
                     }
                 }
                 item { SearchField(search, { search = it }, "Search voucher, category, payee...") }
@@ -206,7 +208,7 @@ private fun ExpenseListScreen(
                                     Text(
                                         exp.s("category_name") ?: "Expense",
                                         fontWeight = FontWeight.Bold, color = Ink,
-                                        maxLines = 1, overflow = TextOverflow.Ellipsis
+                                        maxLines = 2, overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
                                         listOfNotNull(
