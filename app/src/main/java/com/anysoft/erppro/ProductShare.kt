@@ -687,7 +687,7 @@ fun ShareTemplatePicker(
                         Image(
                             bitmap = bitmap.asImageBitmap(),
                             contentDescription = template.label,
-                            modifier = Modifier.fillMaxWidth().height(190.dp).clip(RoundedCornerShape(10.dp)),
+                            modifier = Modifier.fillMaxWidth().height(150.dp).clip(RoundedCornerShape(10.dp)),
                             contentScale = ContentScale.Fit
                         )
                         Spacer(Modifier.height(6.dp))
@@ -708,7 +708,7 @@ fun ShareTemplatePicker(
         Image(
             bitmap = preview.asImageBitmap(),
             contentDescription = "Selected template preview",
-            modifier = Modifier.fillMaxWidth().height(460.dp).clip(RoundedCornerShape(16.dp))
+            modifier = Modifier.fillMaxWidth().height(420.dp).clip(RoundedCornerShape(16.dp))
                 .background(BlueLight),
             contentScale = ContentScale.Fit
         )
