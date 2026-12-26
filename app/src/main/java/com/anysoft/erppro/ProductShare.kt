@@ -408,7 +408,7 @@ fun renderProductShareCard(
     val gapBeforePrice = 22f
     val pricePillH = 96f
     val gapAfterPrice = 26f
-    val featuresH = 108f
+    val featuresH = 146f // icon + up to 2 label lines, clear of variant rows
     val variantRowH = 118f
     val variantGap = 16f
     val variantsH = if (variants.isEmpty()) 0f
@@ -519,9 +519,9 @@ fun renderProductShareCard(
         canvas.drawCircle(cx, y + 30f, 30f, stroke(pal.accent, 3f))
         val ip = paint(30f, pal.accent, bold = true)
         canvas.drawText(icon, cx - ip.measureText(icon) / 2f, y + 41f, ip)
-        val lp = paint(24f, pal.featureText, bold = true)
+        val lp = paint(23f, pal.featureText, bold = true)
         wrap(label, lp, colW - 14f).take(2).forEachIndexed { li, line ->
-            canvas.drawText(line, cx - lp.measureText(line) / 2f, y + 92f + li * 28f, lp)
+            canvas.drawText(line, cx - lp.measureText(line) / 2f, y + 94f + li * 30f, lp)
         }
     }
     y += featuresH
