@@ -349,7 +349,7 @@ fun NotificationsScreen() {
                     onClick = { scope.launch { load() } },
                     modifier = Modifier.weight(1f).height(46.dp),
                     shape = RoundedCornerShape(12.dp)
-                ) { Text("Refresh", fontWeight = FontWeight.Bold) }
+                ) { Text("Refresh", fontWeight = FontWeight.Bold, maxLines = 1) }
                 Button(
                     onClick = {
                         scope.launch {
@@ -554,7 +554,7 @@ fun NotificationDiagnosticsCard() {
             )
             DiagRow(
                 "Battery optimisation",
-                if (batteryOk) "Unrestricted" else "Restricted — may block push",
+                if (batteryOk) "Unrestricted" else "Restricted",
                 batteryOk
             )
             if (result != null) {
@@ -580,7 +580,7 @@ fun NotificationDiagnosticsCard() {
                     modifier = Modifier.weight(1f).height(46.dp),
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Blue)
-                ) { Text("Local test", fontWeight = FontWeight.Bold) }
+                ) { Text("Local test", fontWeight = FontWeight.Bold, maxLines = 1) }
                 OutlinedButton(
                     onClick = {
                         sending = true
@@ -609,7 +609,7 @@ fun NotificationDiagnosticsCard() {
                     enabled = !sending,
                     modifier = Modifier.weight(1f).height(46.dp),
                     shape = RoundedCornerShape(12.dp)
-                ) { Text("Server test push", fontWeight = FontWeight.Bold) }
+                ) { Text("Server test", fontWeight = FontWeight.Bold, maxLines = 1) }
             }
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -629,7 +629,7 @@ fun NotificationDiagnosticsCard() {
                         },
                         modifier = Modifier.weight(1f).height(46.dp),
                         shape = RoundedCornerShape(12.dp)
-                    ) { Text("Allow notifications", fontWeight = FontWeight.Bold) }
+                    ) { Text("Allow", fontWeight = FontWeight.Bold, maxLines = 1) }
                 }
                 OutlinedButton(
                     onClick = {
@@ -646,12 +646,12 @@ fun NotificationDiagnosticsCard() {
                     },
                     modifier = Modifier.weight(1f).height(46.dp),
                     shape = RoundedCornerShape(12.dp)
-                ) { Text("Battery settings", fontWeight = FontWeight.Bold) }
+                ) { Text("Battery", fontWeight = FontWeight.Bold, maxLines = 1) }
                 OutlinedButton(
                     onClick = { refresh++ },
                     modifier = Modifier.weight(1f).height(46.dp),
                     shape = RoundedCornerShape(12.dp)
-                ) { Text("Refresh", fontWeight = FontWeight.Bold) }
+                ) { Text("Refresh", fontWeight = FontWeight.Bold, maxLines = 1) }
             }
             Spacer(Modifier.height(6.dp))
             Text(
