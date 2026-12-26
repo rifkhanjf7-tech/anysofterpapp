@@ -123,13 +123,11 @@ data class InvoiceSettings(
 fun sampleInvoiceDoc(settings: InvoiceSettings, store: JSONObject? = null): InvoiceDoc =
     InvoiceDoc(
         title = "INVOICE",
-        storeName = store?.s("store_name") ?: Prefs.user()?.s("store_name")
-            ?: "Anysoft",
+        storeName = store?.s("store_name") ?: "Anysoft",
         storeAddress = store?.s("address") ?: "Blue Water Complex, Mawanella",
         storePhone = store?.s("phone") ?: "+94 75 456 7774",
         storeEmail = store?.s("email") ?: "anysoftgsm@gmail.com",
-        footer = settings.footer.ifBlank { store?.s("invoice_footer_msg") }
-            ?: "Thank you for shopping with us!",
+        footer = settings.footer.ifBlank { store?.s("invoice_footer_msg") } ?: "",
         docNoLabel = "Invoice No",
         docNo = "INV-20261226-1001",
         dateText = "26 Dec 2026, 3:50 PM",

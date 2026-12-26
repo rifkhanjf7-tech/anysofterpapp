@@ -1057,7 +1057,7 @@ class ScreenshotTest {
         }
         waitText("Invoice preview")
         capture("49-invoice-settings")
-        composeRule.onNodeWithText("Logo & fonts").performScrollTo()
+        composeRule.onNodeWithText("Show logo").performScrollTo()
         composeRule.waitForIdle()
         capture("50-invoice-settings-controls")
     }
