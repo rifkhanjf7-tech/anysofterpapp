@@ -1029,6 +1029,24 @@ class ScreenshotTest {
         )
         .put("payments", JSONArray()).put("returns", JSONArray())
 
+
+    @Test
+    fun expensesListFormCategories() {
+        composeRule.setContent {
+            Shell("Expenses", "more", back = true) { ExpensesScreen() }
+        }
+        waitText("Shop Rent & Lease Expense")
+        capture("46-expenses-list")
+        composeRule.onNodeWithContentDescription("Add expense").performClick()
+        waitText("Add Expense")
+        capture("47-expense-form")
+        composeRule.onNodeWithText("Cancel").performScrollTo().performClick()
+        waitText("Categories")
+        composeRule.onNodeWithText("Categories").performClick()
+        waitText("Expense Categories")
+        capture("48-expense-categories")
+    }
+
     private fun fakeResponse(path: String, method: String = "GET"): Any? {
         val route = path.substringAfter("route=", path).substringBefore("&")
         return when {
@@ -1186,6 +1204,36 @@ class ScreenshotTest {
             route == "pos/drafts" -> JSONArray()
                 .put(JSONObject().put("id", 1).put("hold_ref", "HOLD-001").put("grand_total", 1500.0))
                 .put(JSONObject().put("id", 2).put("hold_ref", "HOLD-002").put("grand_total", 2500.0))
+            route == "expenses/categories" -> JSONArray()
+                .put(JSONObject().put("id", 11).put("account_code", "5100")
+                    .put("name", "Shop Rent & Lease Expense").put("expense_count", 3)
+                    .put("total_amount", 255000.0))
+                .put(JSONObject().put("id", 12).put("account_code", "5200")
+                    .put("name", "Electricity & Utility Bills").put("expense_count", 5)
+                    .put("total_amount", 96250.0))
+                .put(JSONObject().put("id", 13).put("account_code", "5400")
+                    .put("name", "Freight & Transport Logistics").put("expense_count", 8)
+                    .put("total_amount", 41200.0))
+            route == "expenses" -> JSONObject()
+                .put("items", JSONArray()
+                    .put(JSONObject().put("id", 3).put("voucher_no", "EXP-20261224-1024")
+                        .put("expense_date", "2026-12-24").put("category_id", 11)
+                        .put("category_name", "Shop Rent & Lease Expense")
+                        .put("amount", 85000.0).put("payment_method", "bank")
+                        .put("bank_name", "HNB").put("payee_name", "Blue Water Complex"))
+                    .put(JSONObject().put("id", 2).put("voucher_no", "EXP-20261223-1018")
+                        .put("expense_date", "2026-12-23").put("category_id", 12)
+                        .put("category_name", "Electricity & Utility Bills")
+                        .put("amount", 38500.0).put("payment_method", "cash")
+                        .put("payee_name", "Ceylon Electricity Board"))
+                    .put(JSONObject().put("id", 1).put("voucher_no", "EXP-20261222-1009")
+                        .put("expense_date", "2026-12-22").put("category_id", 13)
+                        .put("category_name", "Freight & Transport Logistics")
+                        .put("amount", 7400.0).put("payment_method", "cheque")
+                        .put("bank_name", "Commercial Bank").put("cheque_no", "884120")
+                        .put("payee_name", "City Delivery Service")))
+                .put("total", 3).put("total_amount", 130900.0)
+                .put("cash_total", 38500.0).put("bank_total", 92400.0)
             route == "banks" -> JSONArray()
                 .put(JSONObject().put("id", 1).put("name", "HNB"))
                 .put(JSONObject().put("id", 2).put("name", "Commercial Bank"))

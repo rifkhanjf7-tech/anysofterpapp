@@ -171,7 +171,7 @@ private fun MainShell(onLogout: () -> Unit, onChangeServer: () -> Unit) {
         clearOverlays()
         when (key) {
             "customers", "suppliers", "purchases", "quotations",
-            "brands", "categories", "units", "reports", "settings" -> secondary = key
+            "brands", "categories", "units", "reports", "settings", "expenses" -> secondary = key
             else -> {
                 secondary = null
                 tab = key
@@ -196,6 +196,7 @@ private fun MainShell(onLogout: () -> Unit, onChangeServer: () -> Unit) {
         secondary == "units" -> "Units"
         secondary == "reports" -> "Reports"
         secondary == "settings" -> "Settings & Printer"
+        secondary == "expenses" -> "Expenses"
         else -> tabs.firstOrNull { it.key == tab }?.label ?: "Anysoft ERP"
     }
     val showBack = productId != null || productFormId != null || saleId != null ||
@@ -326,6 +327,7 @@ private fun MainShell(onLogout: () -> Unit, onChangeServer: () -> Unit) {
                 secondary == "categories" -> ManageScreen("categories")
                 secondary == "units" -> ManageScreen("units")
                 secondary == "reports" -> ReportsScreen()
+                secondary == "expenses" -> ExpensesScreen()
                 secondary == "settings" -> SettingsScreen(
                     onChangeServer = onChangeServer,
                     onLogout = onLogout

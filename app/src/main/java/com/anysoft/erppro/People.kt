@@ -392,13 +392,15 @@ fun MoreScreen(
                 }
             }
         }
-        if (hasAnyPerm("view_sales", "view_reports", "view_purchases")) {
+        if (hasAnyPerm("view_sales", "view_reports", "view_purchases", "view_expenses")) {
             item { SectionTitle("Repairs & Expenses") }
             item {
                 AppCard {
                     Column {
                         MoreRow(Icons.Filled.Settings, "Services & Repairs", "Repair jobs, estimates and tickets", comingSoon = true) {}
-                        MoreRow(Icons.Filled.Description, "Expenses", "Expense entries and categories", comingSoon = true) {}
+                        if (hasPerm("view_expenses")) {
+                            MoreRow(Icons.Filled.Description, "Expenses", "Expense entries and categories") { onOpenTab("expenses") }
+                        }
                     }
                 }
             }
