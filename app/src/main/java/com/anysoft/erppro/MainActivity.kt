@@ -59,6 +59,9 @@ class MainActivity : ComponentActivity() {
         // when a push arrives while the app is killed.
         ensureNotificationChannels(this)
         if (Prefs.notifEnabled) scheduleNotificationWork(this)
+        val pushId = intent?.getStringExtra("notification_id")?.toIntOrNull()
+            ?: intent?.getIntExtra("notification_id", 0) ?: 0
+        if (pushId > 0) Prefs.pendingNotifId = pushId
         setContent {
             MaterialTheme(
                 colorScheme = lightColorScheme(
@@ -382,7 +385,19 @@ private fun MainShell(onLogout: () -> Unit, onChangeServer: () -> Unit) {
                 secondary == "reports" -> ReportsScreen()
                 secondary == "expenses" -> ExpensesScreen()
                 secondary == "invoice-settings" -> InvoiceSettingsScreen()
-                secondary == "notifications" -> NotificationsScreen()
+                secondary == "notifications" -> NotificationsScreen(onOpenRelated = { type ->
+                    secondary = when (type) {
+                        "customer_due" -> "customers"
+                        "daily_summary" -> "reports"
+                        else -> null
+                    }
+                    tab = when (type) {
+                        "web_order" -> "sales"
+                        "low_stock" -> "products"
+                        "customer_due", "daily_summary" -> tab
+                        else -> "dashboard"
+                    }
+                })
                 secondary == "settings" -> SettingsScreen(
                     onChangeServer = onChangeServer,
                     onLogout = onLogout

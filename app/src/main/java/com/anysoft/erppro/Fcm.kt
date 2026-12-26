@@ -52,7 +52,8 @@ class ErpMessagingService : FirebaseMessagingService() {
         showSystemNotification(
             applicationContext, title, body,
             unread = 0,
-            systemId = if (notifId != null && notifId > 0) 2000 + (notifId % 100000) else 1001
+            systemId = if (notifId != null && notifId > 0) 2000 + (notifId % 100000) else 1001,
+            notificationId = notifId ?: 0
         )
     }
 }

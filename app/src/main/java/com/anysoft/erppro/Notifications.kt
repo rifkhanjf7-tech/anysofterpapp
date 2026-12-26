@@ -38,7 +38,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -203,14 +205,16 @@ fun ensureNotificationChannels(context: Context) {
 /** Returns true when the notification was actually posted. */
 fun showSystemNotification(
     context: Context, title: String, body: String, unread: Int,
-    systemId: Int = 1001
+    systemId: Int = 1001, notificationId: Int = 0
 ): Boolean {
     if (!notificationPermissionGranted(context)) return false
     ensureNotificationChannels(context)
     val sound = Prefs.notifSound
     val channelId = if (sound) "erp_alerts_sound" else "erp_alerts_silent"
     val intent = Intent(context, MainActivity::class.java).apply {
-        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        putExtra("open_notifications", true)
+        putExtra("notification_id", notificationId)
     }
     val pending = PendingIntent.getActivity(
         context, systemId, intent,
@@ -254,13 +258,14 @@ private fun NotifSwitch(label: String, checked: Boolean, onChange: (Boolean) -> 
  * open and beeps on new unread when sound is on.
  */
 @Composable
-fun NotificationsScreen() {
+fun NotificationsScreen(onOpenRelated: (String) -> Unit = {}) {
     val context = LocalContext.current
     var rows by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var unread by remember { mutableStateOf(0) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
-    var filter by remember { mutableStateOf<String?>(null) } // null=all, "unread", or type
+    var filter by remember { mutableStateOf<String?>(null) }
+    var detail by remember { mutableStateOf<JSONObject?>(null) }
     val scope = rememberCoroutineScope()
 
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -291,6 +296,10 @@ fun NotificationsScreen() {
                     playNotificationSound()
                 }
                 rows = data.arr("notifications")
+                if (detail == null && Prefs.pendingNotifId > 0) {
+                    detail = rows.firstOrNull { it.i("id") == Prefs.pendingNotifId }
+                    if (detail != null) Prefs.pendingNotifId = 0
+                }
                 unread = newUnread
                 Prefs.notifLastUnread = newUnread
                 error = null
@@ -318,6 +327,30 @@ fun NotificationsScreen() {
         }
     }
 
+
+    detail?.let { row ->
+        val type = row.s("type") ?: "system"
+        AlertDialog(
+            onDismissRequest = { detail = null },
+            title = { Text(row.s("title") ?: "Notification", fontWeight = FontWeight.Bold) },
+            text = {
+                Column {
+                    Text(row.s("message") ?: "", color = Ink)
+                    Spacer(Modifier.height(12.dp))
+                    Text(notificationTypeLabel(type), color = Blue, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    Text(prettyDateTime(row.s("created_at")), color = Grey, fontSize = 13.sp)
+                    row.s("link")?.let { Text(it, color = Grey, fontSize = 12.sp) }
+                    if (row.i("ref_id") > 0) Text("Ref: ${row.s("ref_type") ?: ""} #${row.i("ref_id")}", color = Grey, fontSize = 12.sp)
+                }
+            },
+            confirmButton = {
+                Button(onClick = { detail = null; onOpenRelated(type) }, colors = ButtonDefaults.buttonColors(containerColor = Blue)) {
+                    Text("Open")
+                }
+            },
+            dismissButton = { OutlinedButton(onClick = { detail = null }) { Text("Close") } }
+        )
+    }
     LazyColumn(
         Modifier.fillMaxSize().padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -405,6 +438,7 @@ fun NotificationsScreen() {
             val row = visible[idx]
             val isRead = row.b("is_read")
             AppCard(onClick = {
+                detail = row
                 if (!isRead) {
                     scope.launch {
                         try {
@@ -447,7 +481,7 @@ fun NotificationsScreen() {
                         Text(
                             "${notificationTypeLabel(row.s("type") ?: "system")} • " +
                                 prettyDateTime(row.s("created_at")) +
-                                if (isRead) " • Read" else " • Unread — tap to mark read",
+                                if (isRead) " • Read" else " • Unread",
                             color = if (isRead) Grey else Red, fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold
                         )

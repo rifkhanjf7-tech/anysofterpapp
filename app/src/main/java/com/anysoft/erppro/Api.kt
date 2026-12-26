@@ -179,6 +179,9 @@ object Prefs {
             if (value == null) remove("fcm_token") else putString("fcm_token", value)
         }.apply()
 
+    var pendingNotifId: Int
+        get() = plain.getInt("pending_notif_id", 0)
+        set(value) = plain.edit().putInt("pending_notif_id", value).apply()
     var notifLastUnread: Int
         get() = plain.getInt("notif_last_unread", 0)
         set(value) = plain.edit().putInt("notif_last_unread", value).apply()
