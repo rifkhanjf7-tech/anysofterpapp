@@ -94,7 +94,8 @@ data class InvoiceDoc(
     val due: Double = 0.0,
     val validUntil: String? = null,
     val logoUrl: String? = null,
-    val storeTagline: String? = null
+    val storeTagline: String? = null,
+    val settings: InvoiceSettings = InvoiceSettings()
 )
 
 private fun storeField(o: JSONObject, vararg keys: String): String? {
@@ -181,6 +182,7 @@ fun invoiceDocFromSale(sale: JSONObject): InvoiceDoc {
         footer = storeField(sale, "invoice_footer_msg", "invoice_footer", "footer"),
         logoUrl = storeField(sale, "logo_url", "store_logo", "logo", "logo_path"),
         storeTagline = storeField(sale, "site_tagline", "tagline", "slogan"),
+        settings = InvoiceSettings.fromPayload(sale),
         docNoLabel = "Invoice No",
         docNo = sale.s("invoice_no") ?: "#${sale.i("id")}",
         dateText = prettyDateTime(sale.s("invoice_date") ?: sale.s("created_at")),
@@ -226,6 +228,7 @@ fun invoiceDocFromQuotation(q: JSONObject): InvoiceDoc {
         footer = storeField(q, "invoice_footer_msg", "invoice_footer", "footer"),
         logoUrl = storeField(q, "logo_url", "store_logo", "logo", "logo_path"),
         storeTagline = storeField(q, "site_tagline", "tagline", "slogan"),
+        settings = InvoiceSettings.fromPayload(q),
         docNoLabel = "Quotation No",
         docNo = q.s("quotation_no") ?: q.s("quote_no") ?: "#${q.i("id")}",
         dateText = prettyDateTime(q.s("created_at")),
@@ -322,8 +325,9 @@ fun renderInvoiceBitmap(doc: InvoiceDoc, logo: Bitmap? = null): Bitmap {
     fun fill(color: Int) = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
 
     // ---- measure ----
-    val namePaint = paint(34f, ink, bold = true)
-    val detailPaint = paint(27f, grey)
+    val cfg = doc.settings
+    val namePaint = paint(cfg.itemFont.toFloat(), ink, bold = true)
+    val detailPaint = paint((cfg.itemFont - 7).coerceAtLeast(20).toFloat(), grey)
     val itemTextW = contentW - 96f - 330f // icon circle + qty/amount columns
     val itemRows = doc.lines.map { line ->
         Triple(
@@ -340,25 +344,30 @@ fun renderInvoiceBitmap(doc: InvoiceDoc, logo: Bitmap? = null): Bitmap {
         totalsRows.add(label to (if (amount >= 0) "+" else "-") + rs(kotlin.math.abs(amount)))
     }
 
-    val logoSize = 116f
+    val logoSize = if (cfg.showLogo) cfg.logoSize.toFloat() else 0f
     val titlePaint = paint(32f, white, bold = true)
     val titleW = titlePaint.measureText(doc.title) + 64f
-    val storeNamePaint = paint(48f, white, bold = true)
-    val nameX = margin + logoSize + 30f
+    val storeNamePaint = paint(cfg.storeNameFont.toFloat(), white, bold = true)
+    val nameX = if (cfg.showLogo) margin + logoSize + 30f else margin
     val storeNameLines = wrapText(
         doc.storeName.uppercase(), storeNamePaint,
         width - margin - titleW - 24f - nameX
     )
     val contactPaint = paint(29f, android.graphics.Color.rgb(207, 226, 252))
-    val contact = listOfNotNull(doc.storeAddress, doc.storePhone, doc.storeEmail)
+    val contact = listOfNotNull(
+        doc.storeAddress.takeIf { cfg.showAddress },
+        doc.storePhone.takeIf { cfg.showPhone },
+        doc.storeEmail.takeIf { cfg.showEmail }
+    )
         .joinToString("  •  ")
     val contactLines = if (contact.isBlank()) emptyList()
     else wrapText(contact, contactPaint, contentW).take(3)
     val badgeTop = 56f
     val nameFirstBaseline = 104f
-    val nameLastBaseline = nameFirstBaseline + (storeNameLines.size - 1) * 56f
+    val nameLineH = cfg.storeNameFont + 8f
+    val nameLastBaseline = nameFirstBaseline + (storeNameLines.size - 1) * nameLineH
     val tagline = doc.storeTagline?.takeIf { it.isNotBlank() }
-    val taglineBaseline = if (tagline != null) nameLastBaseline + 42f else nameLastBaseline
+    val taglineBaseline = if (tagline != null) nameLastBaseline + cfg.sloganFont + 12f else nameLastBaseline
     val contactFirstBaseline = maxOf(taglineBaseline + 54f, margin + logoSize + 52f)
     val headerHeight = if (contactLines.isEmpty()) {
         maxOf(nameLastBaseline, margin + logoSize) + 48f
@@ -377,10 +386,12 @@ fun renderInvoiceBitmap(doc: InvoiceDoc, logo: Bitmap? = null): Bitmap {
     var height = headerHeight + 8f
     height += 48f + 118f + 54f // gap + meta cards + gap
     height += 52f + 64f // Items heading + table head
-    itemRows.forEach { (_, n, d) -> height += 26f + n.size * 42f + d.size * 34f + 46f }
+    val itemLineH = cfg.itemFont + 8f
+    val detailLineH = (cfg.itemFont - 7).coerceAtLeast(20) + 7f
+    itemRows.forEach { (_, n, d) -> height += 26f + n.size * itemLineH + d.size * detailLineH + 46f }
     height += 44f
-    val totalsH = totalsRows.size * 50f + 26f + 96f +
-        (if (doc.paid != null) 54f else 0f) + 54f + 76f
+    val totalsH = totalsRows.size * 50f + 26f + maxOf(96f, cfg.totalFont + 52f) +
+        (if (doc.paid != null) 54f else 0f) + 54f + (if (cfg.showPaidStamp) 76f else 24f)
     height += maxOf(totalsH, 250f)
     if (doc.validUntil != null) height += 52f
     height += 230f // footer
@@ -399,6 +410,7 @@ fun renderInvoiceBitmap(doc: InvoiceDoc, logo: Bitmap? = null): Bitmap {
     canvas.drawRect(0f, headerHeight, width.toFloat(), headerHeight + 8f, fill(gold))
 
     // Logo tile (store logo if supplied, else caller passes Anysoft asset)
+    if (cfg.showLogo) {
     val logoRect = RectF(margin, 56f, margin + logoSize, 56f + logoSize)
     canvas.drawRoundRect(logoRect, 22f, 22f, fill(white))
     if (logo != null) {
@@ -414,12 +426,13 @@ fun renderInvoiceBitmap(doc: InvoiceDoc, logo: Bitmap? = null): Bitmap {
         val lp = paint(56f, blue, bold = true)
         canvas.drawText(letter, logoRect.centerX() - lp.measureText(letter) / 2f, logoRect.centerY() + 20f, lp)
     }
+    }
 
     var y = nameFirstBaseline
-    storeNameLines.forEach { line -> canvas.drawText(line, nameX, y, storeNamePaint); y += 56f }
+    storeNameLines.forEach { line -> canvas.drawText(line, nameX, y, storeNamePaint); y += nameLineH }
     // Slogan smaller below the big store name; empty = single line, no gap.
     if (tagline != null) {
-        canvas.drawText(tagline, nameX, taglineBaseline, paint(30f, gold, bold = true))
+        canvas.drawText(fit(tagline, paint(cfg.sloganFont.toFloat(), gold, bold = true), width - margin - nameX), nameX, taglineBaseline, paint(cfg.sloganFont.toFloat(), gold, bold = true))
     }
     y = contactFirstBaseline
     contactLines.forEach { line -> canvas.drawText(line, margin, y, contactPaint); y += 38f }
@@ -482,8 +495,8 @@ fun renderInvoiceBitmap(doc: InvoiceDoc, logo: Bitmap? = null): Bitmap {
         val ip = paint(30f, blue, bold = true)
         canvas.drawText(iconLetter, margin + 40f - ip.measureText(iconLetter) / 2f, rowTop + 45f, ip)
         val textX = margin + 96f
-        nameLines.forEach { text -> y += 42f; canvas.drawText(text, textX, y - 8f, namePaint) }
-        detailLines.forEach { text -> y += 34f; canvas.drawText(text, textX, y - 6f, detailPaint) }
+        nameLines.forEach { text -> y += itemLineH; canvas.drawText(text, textX, y - 8f, namePaint) }
+        detailLines.forEach { text -> y += detailLineH; canvas.drawText(text, textX, y - 6f, detailPaint) }
         y += 46f
         canvas.drawText("${qty(line.qty)} x ${rs(line.unitPrice)}", textX, y - 10f, detailPaint)
         canvas.drawText(qty(line.qty), width - margin - 310f, rowTop + 42f, qtyPaint)
@@ -496,7 +509,7 @@ fun renderInvoiceBitmap(doc: InvoiceDoc, logo: Bitmap? = null): Bitmap {
     // ---- QR + totals ----
     y += 44f
     val totalsTop = y
-    val qr = qrBitmap("${doc.title} ${doc.docNo} | ${doc.storeName} | Total ${rs(doc.total)}", 196)
+    val qr = if (cfg.showQr) qrBitmap("${doc.title} ${doc.docNo} | ${doc.storeName} | Total ${rs(doc.total)}", 196) else null
     if (qr != null) {
         canvas.drawBitmap(qr, margin, totalsTop, Paint(Paint.ANTI_ALIAS_FLAG))
         canvas.drawText("Scan to verify", margin + 6f, totalsTop + 232f, paint(26f, grey))
@@ -510,12 +523,15 @@ fun renderInvoiceBitmap(doc: InvoiceDoc, logo: Bitmap? = null): Bitmap {
         canvas.drawText(value, width - margin - valuePaint.measureText(value), y - 12f, valuePaint)
     }
     y += 26f
-    canvas.drawRoundRect(RectF(labelX - 24f, y, width - margin, y + 96f), 18f, 18f, fill(blue))
-    canvas.drawText("TOTAL", labelX + 6f, y + 62f, paint(38f, white, bold = true))
+    val totalBandH = maxOf(96f, cfg.totalFont + 52f)
+    canvas.drawRoundRect(RectF(labelX - 24f, y, width - margin, y + totalBandH), 18f, 18f, fill(blue))
+    canvas.drawText("TOTAL", labelX + 6f, y + totalBandH / 2f + 14f, paint(38f, white, bold = true))
     val totalText = rs(doc.total)
-    val totalPaint = paint(44f, white, bold = true)
-    canvas.drawText(totalText, width - margin - 28f - totalPaint.measureText(totalText), y + 64f, totalPaint)
-    y += 96f
+    var totalPaint = paint(cfg.totalFont.toFloat(), white, bold = true)
+    var totalSize = cfg.totalFont.toFloat()
+    while (totalSize > 26f && totalPaint.measureText(totalText) > 300f) { totalSize -= 2f; totalPaint = paint(totalSize, white, bold = true) }
+    canvas.drawText(totalText, width - margin - 28f - totalPaint.measureText(totalText), y + totalBandH / 2f + totalSize / 3f, totalPaint)
+    y += totalBandH
     if (doc.paid != null) {
         y += 54f
         canvas.drawText("Paid Amount", labelX, y - 12f, labelPaint)
@@ -530,6 +546,7 @@ fun renderInvoiceBitmap(doc: InvoiceDoc, logo: Bitmap? = null): Bitmap {
     canvas.drawText(dueText, width - margin - duePaint.measureText(dueText), y - 12f, duePaint)
 
     // Stamp
+    if (cfg.showPaidStamp) {
     y += 24f
     val stampText = when {
         doc.title == "QUOTATION" -> "QUOTATION"
@@ -545,6 +562,9 @@ fun renderInvoiceBitmap(doc: InvoiceDoc, logo: Bitmap? = null): Bitmap {
     })
     canvas.drawText(stampText, stamp.left + 32f, y + 42f, stampPaint)
     y += 76f
+    } else {
+        y += 24f
+    }
     y = maxOf(y, totalsTop + 250f)
 
     if (doc.validUntil != null) {
@@ -561,7 +581,7 @@ fun renderInvoiceBitmap(doc: InvoiceDoc, logo: Bitmap? = null): Bitmap {
     } else "Thank you for shopping with us!"
     val thanksPaint = paint(36f, green, bold = true)
     canvas.drawText(thanks, (width - thanksPaint.measureText(thanks)) / 2f, y, thanksPaint)
-    val footerText = doc.footer?.takeIf { it.isNotBlank() }
+    val footerText = doc.settings.footer.takeIf { it.isNotBlank() } ?: doc.footer?.takeIf { it.isNotBlank() }
     if (footerText != null) {
         val fp = paint(28f, grey)
         wrapText(footerText, fp, contentW).take(2).forEach { line ->
@@ -633,7 +653,7 @@ private fun shareInvoiceFile(
 ) {
     CoroutineScope(Dispatchers.IO).launch {
         try {
-            val logo = loadInvoiceLogo(context, doc)
+            val logo = if (doc.settings.showLogo) loadInvoiceLogo(context, doc) else null
             val dir = File(context.cacheDir, "images").apply { mkdirs() }
             val safeNo = doc.docNo.replace(Regex("[^A-Za-z0-9-]"), "_")
             val file: File

@@ -31,9 +31,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * On-screen invoice preview: renders the exact same 32-char lines that
- * [Printer.buildReceiptBytes] sends to the 58mm printer, in a monospace
- * receipt-style card (double-size store name shown larger + bold).
+ * On-screen invoice preview: renders the exact same lines that
+ * [Printer.buildReceiptBytes] sends to the thermal printer (32 chars for
+ * 58mm, 48 for 80mm/A4 per Invoice Settings), in a monospace receipt card.
  */
 @Composable
 fun ReceiptPreviewCard(receipt: Receipt, modifier: Modifier = Modifier) {
@@ -44,12 +44,13 @@ fun ReceiptPreviewCard(receipt: Receipt, modifier: Modifier = Modifier) {
             .background(Color.White)
             .padding(horizontal = 14.dp, vertical = 16.dp)
     ) {
+        val baseSize = if (receipt.settings.thermalWidth > 32) 10.sp else 13.sp
         for (line in Printer.receiptLines(receipt)) {
             Text(
                 text = if (line.centered) line.text.trim() else line.text.trimEnd(),
                 fontFamily = FontFamily.Monospace,
-                fontSize = if (line.big) 21.sp else 13.sp,
-                lineHeight = if (line.big) 25.sp else 17.sp,
+                fontSize = if (line.big) baseSize * 1.6f else baseSize,
+                lineHeight = if (line.big) baseSize * 1.9f else baseSize * 1.3f,
                 fontWeight = if (line.bold) FontWeight.Bold else FontWeight.Normal,
                 color = Color(0xFF111111),
                 textAlign = if (line.centered) TextAlign.Center else TextAlign.Start,
@@ -82,7 +83,7 @@ fun ReceiptPreviewDialog(
                 ReceiptPreviewCard(receipt)
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "Preview matches the 58mm printed receipt.",
+                    "Preview matches the ${receipt.settings.paperSize} printed receipt.",
                     color = Grey, fontSize = 12.sp
                 )
             }

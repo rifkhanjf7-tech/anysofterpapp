@@ -1047,9 +1047,68 @@ class ScreenshotTest {
         capture("48-expense-categories")
     }
 
+
+    @Test
+    fun invoiceSettingsScreen() {
+        composeRule.setContent {
+            Shell("Invoice Settings", "more", back = true) {
+                InvoiceSettingsScreen()
+            }
+        }
+        waitText("Invoice preview")
+        capture("49-invoice-settings")
+        composeRule.onNodeWithText("Logo & fonts").performScrollTo()
+        composeRule.waitForIdle()
+        capture("50-invoice-settings-controls")
+    }
+
+    @Test
+    fun invoiceSettingsOffImage() {
+        val doc = sampleInvoiceDoc(
+            InvoiceSettings(
+                showLogo = false, showQr = false, showPaidStamp = false,
+                showEmail = false, storeNameFont = 40, paperSize = "58mm",
+                footer = "Thank you! Please come again."
+            )
+        )
+        composeRule.setContent {
+            Shell("Invoice", "sales", back = true) {
+                androidx.compose.foundation.Image(
+                    bitmap = renderInvoiceBitmap(doc).asImageBitmap(),
+                    contentDescription = "Invoice image settings off",
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = androidx.compose.ui.layout.ContentScale.Fit
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        capture("51-invoice-settings-off")
+    }
+
     private fun fakeResponse(path: String, method: String = "GET"): Any? {
         val route = path.substringAfter("route=", path).substringBefore("&")
         return when {
+            route == "settings/invoice" -> JSONObject()
+                .put("can_edit", true)
+                .put(
+                    "invoice_settings", JSONObject()
+                        .put("show_logo", true).put("logo_size", 140)
+                        .put("store_name_font", 54).put("slogan_font", 32)
+                        .put("item_font", 36).put("total_font", 50)
+                        .put("paper_size", "80mm")
+                        .put("show_phone", true).put("show_email", true)
+                        .put("show_address", true).put("show_qr", true)
+                        .put("show_paid_stamp", true)
+                        .put("footer", "Thank you for shopping with us!")
+                )
+                .put(
+                    "store", JSONObject()
+                        .put("store_name", "Anysoft")
+                        .put("site_tagline", "Technologies")
+                        .put("address", "Blue Water Complex, Mawanella")
+                        .put("phone", "+94 75 456 7774")
+                        .put("email", "anysoftgsm@gmail.com")
+                )
             path == "dashboard" -> JSONObject()
                 .put("today_sales", 125500.0).put("today_sales_orders", 6)
                 .put("today_purchase", 48200.0).put("today_expenses", 3500.0)

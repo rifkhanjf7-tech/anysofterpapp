@@ -13,6 +13,9 @@ import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import okhttp3.Request
 import org.json.JSONObject
 import java.io.OutputStream
 import java.text.SimpleDateFormat
@@ -116,7 +119,10 @@ data class Receipt(
     val tax: Double = 0.0,
     val payments: List<ReceiptPayment> = emptyList(),
     val paymentMethodName: String? = null,
-    val extraCharges: List<ReceiptExtraCharge> = emptyList()
+    val extraCharges: List<ReceiptExtraCharge> = emptyList(),
+    val settings: InvoiceSettings = InvoiceSettings(),
+    val storeTagline: String? = null,
+    val logoUrl: String? = null
 ) {
     companion object {
         const val DEFAULT_STORE_NAME = "Anysoft Technologies"
@@ -131,7 +137,11 @@ data class ReceiptLine(
     val text: String,
     val bold: Boolean = false,
     val big: Boolean = false,
-    val centered: Boolean = false
+    val centered: Boolean = false,
+    /** When set, printer emits a real ESC/POS QR for this text. */
+    val qrText: String? = null,
+    /** Logo placeholder: printer emits raster logo, preview shows a box. */
+    val isLogo: Boolean = false
 )
 
 /**
@@ -293,7 +303,8 @@ fun receiptFromInvoiceJson(
             else o.s("store_address") ?: "Mawanella",
         storePhone = store?.s("phone") ?: o.s("store_phone"),
         storeEmail = store?.s("email") ?: o.s("store_email"),
-        footerMsg = store?.s("invoice_footer_msg") ?: store?.s("footer_msg")
+        footerMsg = InvoiceSettings.fromPayload(o).footer.takeIf { it.isNotBlank() }
+            ?: store?.s("invoice_footer_msg") ?: store?.s("footer_msg")
             ?: store?.s("footer") ?: o.s("invoice_footer_msg")
             ?: Receipt.DEFAULT_FOOTER_MSG,
         currency = store?.s("currency") ?: o.s("currency") ?: "Rs.",
@@ -306,7 +317,10 @@ fun receiptFromInvoiceJson(
         payments = payments,
         paymentMethodName = o.s("payment_method_name")
             ?: o.s("payment_method")?.let { methodLabelFor(it) },
-        extraCharges = extraCharges
+        extraCharges = extraCharges,
+        settings = InvoiceSettings.fromPayload(o),
+        storeTagline = store?.s("site_tagline") ?: store?.s("tagline"),
+        logoUrl = store?.s("logo_url") ?: store?.s("store_logo")
     )
 }
 
@@ -390,7 +404,8 @@ object Printer {
         if (!hasBluetoothPermission(context)) {
             throw Exception("Bluetooth permission is needed to print. Allow it when asked, or in phone Settings > Apps > Anysoft ERP.")
         }
-        val bytes = buildReceiptBytes(receipt)
+        val logo = if (receipt.settings.showLogo) loadThermalLogo(receipt) else null
+        val bytes = buildReceiptBytes(receipt, logo)
         withContext(Dispatchers.IO) {
             val socket = connect(context, address)
             try {
@@ -472,74 +487,92 @@ object Printer {
     private fun amountLines(
         label: String,
         amount: String,
-        bold: Boolean = false
+        bold: Boolean = false,
+        width: Int = WIDTH,
+        big: Boolean = false
     ): List<ReceiptLine> {
         val l = " ".repeat(label.length - label.trimStart().length) + clean(label)
-        return if (l.length + 1 + amount.length <= WIDTH) {
-            val spaces = WIDTH - l.length - amount.length
-            listOf(ReceiptLine(l + " ".repeat(spaces) + amount, bold = bold))
+        return if (l.length + 1 + amount.length <= width) {
+            val spaces = width - l.length - amount.length
+            listOf(ReceiptLine(l + " ".repeat(spaces) + amount, bold = bold, big = big))
         } else {
-            wrap(l).map { ReceiptLine(it, bold = bold) } +
-                ReceiptLine(amount.padStart(WIDTH), bold = bold)
+            wrap(l, width).map { ReceiptLine(it, bold = bold, big = big) } +
+                ReceiptLine(amount.padStart(width), bold = bold, big = big)
         }
     }
 
     fun receiptLines(r: Receipt): List<ReceiptLine> {
+        val cfg = r.settings
+        val width = cfg.thermalWidth // 58mm = 32, 80mm/A4 = 48 chars
+        val bigWidth = width / 2
         val lines = mutableListOf<ReceiptLine>()
         fun add(text: String, bold: Boolean = false, big: Boolean = false, centered: Boolean = false) {
             lines.add(ReceiptLine(text, bold, big, centered))
         }
-        fun separator() = add("-".repeat(WIDTH))
+        fun separator() = add("-".repeat(width))
         fun centeredWrapped(text: String?, bold: Boolean = false) {
             text?.takeIf { it.isNotBlank() }?.let { t ->
                 t.split("\n").forEach { part ->
-                    wrap(part).forEach { add(centerPad(it), bold = bold, centered = true) }
+                    wrap(part, width).forEach { add(centerPad(it, width), bold = bold, centered = true) }
                 }
             }
         }
         fun leftWrapped(text: String?, bold: Boolean = false) {
             text?.takeIf { it.isNotBlank() }?.let { t ->
-                wrap(t).forEach { add(it, bold = bold) }
+                wrap(t, width).forEach { add(it, bold = bold) }
             }
         }
+        fun amounts(label: String, amount: String, bold: Boolean = false) =
+            amountLines(label, amount, bold, width)
 
+        if (cfg.showLogo) {
+            lines.add(ReceiptLine("[ Store Logo ]", centered = true, isLogo = true))
+        }
         // Store name: uppercase, bold, centered, never split mid-word.
-        // Double-size when it fits 16 chars; otherwise pack whole words
-        // into double-size lines (ANYSOFT / TECHNOLOGIES); only a single
-        // word longer than 16 chars falls back to normal-size bold.
+        // Double-size when the name font setting is large; otherwise
+        // normal-size bold. Slogan smaller below; empty = single line.
         val storeName = clean(r.storeName).uppercase(Locale.US)
             .ifBlank { Receipt.DEFAULT_STORE_NAME.uppercase(Locale.US) }
         val nameWords = storeName.split(" ").filter { it.isNotEmpty() }
+        val nameBig = cfg.storeNameFont >= 36
         when {
-            storeName.length <= BIG_WIDTH ->
-                add(centerPad(storeName, BIG_WIDTH), bold = true, big = true, centered = true)
-            nameWords.all { it.length <= BIG_WIDTH } -> {
+            !nameBig -> wrap(storeName, width).forEach {
+                add(centerPad(it, width), bold = true, centered = true)
+            }
+            storeName.length <= bigWidth ->
+                add(centerPad(storeName, bigWidth), bold = true, big = true, centered = true)
+            nameWords.all { it.length <= bigWidth } -> {
                 var current = ""
                 for (word in nameWords) {
                     current = when {
                         current.isEmpty() -> word
-                        current.length + 1 + word.length <= BIG_WIDTH -> "$current $word"
+                        current.length + 1 + word.length <= bigWidth -> "$current $word"
                         else -> {
-                            add(centerPad(current, BIG_WIDTH), bold = true, big = true, centered = true)
+                            add(centerPad(current, bigWidth), bold = true, big = true, centered = true)
                             word
                         }
                     }
                 }
                 if (current.isNotEmpty()) {
-                    add(centerPad(current, BIG_WIDTH), bold = true, big = true, centered = true)
+                    add(centerPad(current, bigWidth), bold = true, big = true, centered = true)
                 }
             }
-            else -> wrap(storeName).forEach {
-                add(centerPad(it), bold = true, centered = true)
+            else -> wrap(storeName, width).forEach {
+                add(centerPad(it, width), bold = true, centered = true)
             }
         }
-        centeredWrapped(r.storeAddress)
-        r.storePhone?.takeIf { it.isNotBlank() }?.let { centeredWrapped("Tel: ${clean(it)}") }
-        r.storeEmail?.takeIf { it.isNotBlank() }?.let { centeredWrapped(clean(it)) }
+        r.storeTagline?.takeIf { it.isNotBlank() }?.let { centeredWrapped(clean(it), bold = cfg.sloganFont >= 34) }
+        if (cfg.showAddress) centeredWrapped(r.storeAddress)
+        if (cfg.showPhone) {
+            r.storePhone?.takeIf { it.isNotBlank() }?.let { centeredWrapped("Tel: ${clean(it)}") }
+        }
+        if (cfg.showEmail) {
+            r.storeEmail?.takeIf { it.isNotBlank() }?.let { centeredWrapped(clean(it)) }
+        }
 
         separator()
-        wrap("INV: ${clean(r.invoiceNo)}").forEach {
-            add(centerPad(it), bold = true, centered = true)
+        wrap("INV: ${clean(r.invoiceNo)}", width).forEach {
+            add(centerPad(it, width), bold = true, centered = true)
         }
         separator()
         leftWrapped("Date: ${r.dateText}")
@@ -548,11 +581,11 @@ object Printer {
         r.salesman?.takeIf { it.isNotBlank() }?.let { leftWrapped("Salesman: ${clean(it)}") }
 
         separator()
-        lines.addAll(amountLines("Item", "Amt", bold = true))
+        lines.addAll(amounts("Item", "Amt", bold = true))
         for (item in r.items) {
             leftWrapped(item.displayName, bold = true)
             lines.addAll(
-                amountLines(" ${qty(item.qty)} x ${money(item.unitPrice)}", money(item.total))
+                amounts(" ${qty(item.qty)} x ${money(item.unitPrice)}", money(item.total))
             )
             item.serial?.takeIf { it.isNotBlank() }?.let { leftWrapped("S/N: ${clean(it)}") }
             item.batchText?.takeIf { it.isNotBlank() }?.let { leftWrapped(clean(it)) }
@@ -563,38 +596,59 @@ object Printer {
         separator()
         val subtotal = r.subtotal
             ?: (r.total + r.discount - r.tax).coerceAtLeast(0.0)
-        lines.addAll(amountLines("Subtotal", money(subtotal)))
-        if (r.discount > 0) lines.addAll(amountLines("Discount", "-" + money(r.discount)))
-        if (r.tax > 0) lines.addAll(amountLines("Tax", "+" + money(r.tax)))
+        lines.addAll(amounts("Subtotal", money(subtotal)))
+        if (r.discount > 0) lines.addAll(amounts("Discount", "-" + money(r.discount)))
+        if (r.tax > 0) lines.addAll(amounts("Tax", "+" + money(r.tax)))
         r.extraCharges.forEach { charge ->
             val sign = if (charge.amount >= 0) "+" else "-"
             lines.addAll(
-                amountLines(
+                amounts(
                     clean(charge.description).ifBlank { "Extra charge" },
                     sign + money(kotlin.math.abs(charge.amount))
                 )
             )
         }
         val currency = clean(r.currency).ifBlank { "Rs." }
-        lines.addAll(amountLines("TOTAL", "$currency ${money(r.total)}", bold = true))
+        if (cfg.totalFont >= 48) {
+            lines.addAll(amountLines("TOTAL", "$currency ${money(r.total)}", bold = true, width = bigWidth, big = true))
+        } else {
+            lines.addAll(amounts("TOTAL", "$currency ${money(r.total)}", bold = true))
+        }
 
         val paidRows = r.payments.filter { !it.isCredit && it.amount > 0 }
         if (paidRows.isNotEmpty()) {
-            paidRows.forEach { lines.addAll(amountLines(it.label, money(it.amount))) }
+            paidRows.forEach { lines.addAll(amounts(it.label, money(it.amount))) }
         } else if (r.paid > 0) {
             val method = (r.paymentMethodName?.takeIf { it.isNotBlank() } ?: "Cash")
                 .uppercase(Locale.US)
-            lines.addAll(amountLines("Paid ($method):", money(r.paid)))
+            lines.addAll(amounts("Paid ($method):", money(r.paid)))
         }
         if (r.due > 0.005) {
-            lines.addAll(amountLines("CREDIT DUE:", money(r.due), bold = true))
+            lines.addAll(amounts("CREDIT DUE:", money(r.due), bold = true))
         }
         if (r.change > 0.005) {
-            lines.addAll(amountLines("Change Return:", money(r.change)))
+            lines.addAll(amounts("Change Return:", money(r.change)))
+        }
+
+        if (cfg.showQr) {
+            lines.add(
+                ReceiptLine(
+                    "[ QR ]", centered = true,
+                    qrText = "INVOICE ${r.invoiceNo} | ${r.storeName} | Total $currency ${money(r.total)}"
+                )
+            )
+            centeredWrapped("Scan to verify")
+        }
+        if (cfg.showPaidStamp) {
+            val stamp = if (r.due > 0.005) "BALANCE DUE" else "PAID IN FULL"
+            add(centerPad("[ $stamp ]", width), bold = true, centered = true)
         }
 
         separator()
-        centeredWrapped(r.footerMsg.ifBlank { Receipt.DEFAULT_FOOTER_MSG })
+        centeredWrapped(
+            cfg.footer.takeIf { it.isNotBlank() }
+                ?: r.footerMsg.ifBlank { Receipt.DEFAULT_FOOTER_MSG }
+        )
         return lines
     }
 
@@ -602,30 +656,112 @@ object Printer {
     fun receiptPlainText(r: Receipt): String =
         receiptLines(r).joinToString("\n") { it.text.trimEnd() }
 
-    fun buildReceiptBytes(r: Receipt): ByteArray {
+
+    private fun loadThermalLogo(r: Receipt): Bitmap? {
+        val raw = r.logoUrl?.takeIf { it.isNotBlank() } ?: return null
+        val url = when {
+            raw.startsWith("http://") || raw.startsWith("https://") -> raw
+            raw.startsWith("/") -> Prefs.server.trimEnd('/') + raw
+            else -> Prefs.server.trimEnd('/') + "/" + raw.trimStart('/')
+        }
+        return try {
+            Api.client.newCall(Request.Builder().url(url).build()).execute().use { resp ->
+                val bytes = resp.body?.bytes()
+                if (resp.isSuccessful && bytes != null) {
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                } else null
+            }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /** ESC/POS raster bit image (GS v 0), centered, 1-bit threshold. */
+    private fun logoRasterBytes(logo: Bitmap, settings: InvoiceSettings): ByteArray {
+        val maxDots = if (settings.paperSize == "58mm") 384 else 576
+        val targetW = (settings.logoSize * maxDots / 200).coerceIn(96, maxDots)
+        val scale = targetW.toFloat() / logo.width
+        val targetH = (logo.height * scale).toInt().coerceAtLeast(1)
+        val scaled = Bitmap.createScaledBitmap(logo, targetW, targetH, true)
+        val widthBytes = (targetW + 7) / 8
+        val out = java.io.ByteArrayOutputStream()
+        out.write(byteArrayOf(0x1B, 'a'.code.toByte(), 1)) // center
+        out.write(byteArrayOf(0x1D, 'v'.code.toByte(), '0'.code.toByte(), 0))
+        out.write(widthBytes and 0xFF); out.write((widthBytes shr 8) and 0xFF)
+        out.write(targetH and 0xFF); out.write((targetH shr 8) and 0xFF)
+        for (y in 0 until targetH) {
+            for (xb in 0 until widthBytes) {
+                var byte = 0
+                for (bit in 0 until 8) {
+                    val x = xb * 8 + bit
+                    if (x < targetW) {
+                        val px = scaled.getPixel(x, y)
+                        val alpha = android.graphics.Color.alpha(px)
+                        val lum = (android.graphics.Color.red(px) * 299 +
+                            android.graphics.Color.green(px) * 587 +
+                            android.graphics.Color.blue(px) * 114) / 1000
+                        if (alpha > 40 && lum < 160) byte = byte or (0x80 shr bit)
+                    }
+                }
+                out.write(byte)
+            }
+        }
+        out.write(byteArrayOf(0x1B, 'a'.code.toByte(), 0, '\n'.code.toByte()))
+        return out.toByteArray()
+    }
+
+    /** ESC/POS QR (GS ( k): model 2, module size 6, error correction M. */
+    private fun qrBytes(text: String): ByteArray {
+        val data = text.toByteArray(Charsets.UTF_8)
+        val out = java.io.ByteArrayOutputStream()
+        fun cmd(vararg b: Int) = b.forEach { out.write(it) }
+        cmd(0x1B, 'a'.code, 1)
+        cmd(0x1D, '('.code, 'k'.code, 4, 0, 49, 65, 50, 0) // model 2
+        cmd(0x1D, '('.code, 'k'.code, 3, 0, 49, 67, 6) // module size
+        cmd(0x1D, '('.code, 'k'.code, 3, 0, 49, 69, 49) // EC level M
+        val len = data.size + 3
+        cmd(0x1D, '('.code, 'k'.code, len and 0xFF, (len shr 8) and 0xFF, 49, 80, 48)
+        out.write(data)
+        cmd(0x1D, '('.code, 'k'.code, 3, 0, 49, 81, 48) // print
+        cmd('\n'.code, 0x1B, 'a'.code, 0)
+        return out.toByteArray()
+    }
+
+    fun buildReceiptBytes(r: Receipt, logo: Bitmap? = null): ByteArray {
         val esc = "\u001B"
         val gs = "\u001D"
-        val sb = StringBuilder()
-        sb.append(esc).append("@") // initialize
-        sb.append(esc).append("a").append(0.toChar()) // left (padding is baked in)
+        val out = java.io.ByteArrayOutputStream()
+        fun text(t: String) = out.write(t.toByteArray(Charsets.UTF_8))
+        text(esc + "@") // initialize
+        text(esc + "a" + 0.toChar()) // left (padding is baked in)
         var bold = false
         var big = false
         for (line in receiptLines(r)) {
+            if (line.isLogo) {
+                if (logo != null) out.write(logoRasterBytes(logo, r.settings))
+                continue
+            }
+            if (line.qrText != null) {
+                if (bold) { text(esc + "E" + 0.toChar()); bold = false }
+                if (big) { text(gs + "!" + 0.toChar()); big = false }
+                out.write(qrBytes(line.qrText))
+                continue
+            }
             if (line.bold != bold) {
-                sb.append(esc).append("E").append(if (line.bold) 1.toChar() else 0.toChar())
+                text(esc + "E" + if (line.bold) 1.toChar() else 0.toChar())
                 bold = line.bold
             }
             if (line.big != big) {
                 // GS ! 0x11 = double width + double height, 0x00 = normal.
-                sb.append(gs).append("!").append(if (line.big) 0x11.toChar() else 0.toChar())
+                text(gs + "!" + if (line.big) 0x11.toChar() else 0.toChar())
                 big = line.big
             }
-            sb.append(line.text.trimEnd()).append("\n")
+            text(line.text.trimEnd() + "\n")
         }
-        if (bold) sb.append(esc).append("E").append(0.toChar())
-        if (big) sb.append(gs).append("!").append(0.toChar())
-        sb.append("\n\n\n")
-        sb.append(gs).append("V").append(66.toChar()).append(0.toChar()) // feed + partial cut
-        return sb.toString().toByteArray(Charsets.UTF_8)
+        if (bold) text(esc + "E" + 0.toChar())
+        if (big) text(gs + "!" + 0.toChar())
+        text("\n\n\n")
+        text(gs + "V" + 66.toChar() + 0.toChar()) // feed + partial cut
+        return out.toByteArray()
     }
 }

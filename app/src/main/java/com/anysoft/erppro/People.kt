@@ -462,6 +462,7 @@ fun MoreScreen(
             AppCard {
                 Column {
                     MoreRow(Icons.Filled.Settings, "Settings & Printer", "Bluetooth thermal printer setup") { onOpenTab("settings") }
+                    MoreRow(Icons.Filled.Description, "Invoice Settings", "Logo, fonts, paper, QR and stamp") { onOpenTab("invoice-settings") }
                     if (isAdmin()) {
                         MoreRow(Icons.Filled.People, "Users & Roles", "User accounts and access matrix", comingSoon = true) {}
                         MoreRow(Icons.Filled.Settings, "Store & Tax Settings", "Store profile and tax rules", comingSoon = true) {}
@@ -476,7 +477,7 @@ fun MoreScreen(
                     KeyValue("Server", Prefs.server)
                     user?.s("username")?.let { KeyValue("Username", it) }
                     user?.s("role")?.let { KeyValue("Role", it) }
-                    KeyValue("App version", "2.3")
+                    KeyValue("App version", "3.1")
                 }
             }
         }
