@@ -34,7 +34,9 @@ const val DEFAULT_SERVER = "https://erp.anysoft.lk/demo/"
 object Prefs {
     private lateinit var sp: SharedPreferences
     private lateinit var plain: SharedPreferences
-
+    // FCM service can start before MainActivity, so init may be called
+    // from either; it is idempotent (migration is a no-op after first run).
+    @Synchronized
     fun init(context: Context) {
         plain = context.getSharedPreferences("anysoft_erp", Context.MODE_PRIVATE)
         sp = try {
@@ -169,6 +171,13 @@ object Prefs {
 
     fun setNotifTypeEnabled(type: String, enabled: Boolean) =
         plain.edit().putBoolean("notif_type_$type", enabled).apply()
+
+    /** This device's FCM registration token (v3.3 instant push). */
+    var fcmToken: String?
+        get() = plain.getString("fcm_token", null)
+        set(value) = plain.edit().apply {
+            if (value == null) remove("fcm_token") else putString("fcm_token", value)
+        }.apply()
 
     var notifLastUnread: Int
         get() = plain.getInt("notif_last_unread", 0)

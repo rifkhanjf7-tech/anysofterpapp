@@ -5,7 +5,7 @@ Not a WebView wrapper.
 
 - Package: `com.anysoft.erppro`
 - App name: **Anysoft ERP**
-- Version: 2.5 (versionCode 16), minSdk 24
+- Version: 3.3 (versionCode 24), minSdk 24 — FCM instant push (google-services.json in app/), WorkManager 15-min fallback
 
 ## Phase 1 (read-only)
 

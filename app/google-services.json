@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "737810921423",
+    "project_id": "anysoft-erp",
+    "storage_bucket": "anysoft-erp.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:737810921423:android:f9cb936fda52ae67cc44ba",
+        "android_client_info": {
+          "package_name": "com.anysoft.erppro"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDnWQ5aqvxydBCIZKLRKqzIsOKbpSrNqr4"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

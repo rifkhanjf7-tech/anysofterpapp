@@ -34,12 +34,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -68,6 +70,7 @@ private enum class Phase { CHECKING, SERVER, LOGIN, MAIN }
 @Composable
 private fun AppRoot() {
     var phase by remember { mutableStateOf(Phase.CHECKING) }
+    val scope = rememberCoroutineScope()
 
     LaunchedEffect(Unit) {
         // Saved login: a stored token signs the user straight in. On open we
@@ -109,6 +112,12 @@ private fun AppRoot() {
         }
     }
 
+    // v3.3: register this device for instant FCM push once signed in
+    // (saved-session restore and fresh login both land on MAIN).
+    LaunchedEffect(phase) {
+        if (phase == Phase.MAIN) fetchAndRegisterFcmToken()
+    }
+
     Box(Modifier.fillMaxSize().background(Bg)) {
         when (phase) {
             Phase.CHECKING -> LoadingBox()
@@ -122,12 +131,19 @@ private fun AppRoot() {
             )
             Phase.MAIN -> MainShell(
                 onLogout = {
-                    Prefs.clearSession()
-                    phase = Phase.LOGIN
+                    // Unregister FCM first (needs the live session), then clear.
+                    scope.launch {
+                        unregisterFcmToken()
+                        Prefs.clearSession()
+                        phase = Phase.LOGIN
+                    }
                 },
                 onChangeServer = {
-                    Prefs.clearSession()
-                    phase = Phase.SERVER
+                    scope.launch {
+                        unregisterFcmToken()
+                        Prefs.clearSession()
+                        phase = Phase.SERVER
+                    }
                 }
             )
         }

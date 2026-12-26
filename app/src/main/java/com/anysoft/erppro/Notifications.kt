@@ -101,10 +101,11 @@ fun playNotificationSound() {
 }
 
 /**
- * Background check (no Firebase config in this build, so WorkManager):
- * every 15 minutes (platform minimum) poll notifications, and post a
- * system notification when the unread count grows. Sound follows the
- * in-app setting via two channels (sound / silent).
+ * Background fallback check (WorkManager): instant alerts arrive by
+ * Firebase push (Fcm.kt); this 15-minute poll (platform minimum) stays
+ * as a backup for devices without Play services / push, posting a system
+ * notification when the unread count grows. Sound follows the in-app
+ * setting via two channels (sound / silent).
  */
 class NotificationWorker(
     context: Context,
@@ -156,7 +157,10 @@ fun scheduleNotificationWork(context: Context) {
     }
 }
 
-fun showSystemNotification(context: Context, title: String, body: String, unread: Int) {
+fun showSystemNotification(
+    context: Context, title: String, body: String, unread: Int,
+    systemId: Int = 1001
+) {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
         ContextCompat.checkSelfPermission(
             context, Manifest.permission.POST_NOTIFICATIONS
@@ -188,7 +192,7 @@ fun showSystemNotification(context: Context, title: String, body: String, unread
         flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
     }
     val pending = PendingIntent.getActivity(
-        context, 1001, intent,
+        context, systemId, intent,
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
     )
     val notification = NotificationCompat.Builder(context, channelId)
@@ -205,7 +209,7 @@ fun showSystemNotification(context: Context, title: String, body: String, unread
         }
         .build()
     try {
-        NotificationManagerCompat.from(context).notify(1001, notification)
+        NotificationManagerCompat.from(context).notify(systemId, notification)
     } catch (e: SecurityException) {
         // permission revoked between check and post
     }
@@ -242,6 +246,7 @@ fun NotificationsScreen() {
     ) { }
     LaunchedEffect(Unit) {
         scheduleNotificationWork(context)
+        fetchAndRegisterFcmToken()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(
                 context, Manifest.permission.POST_NOTIFICATIONS
@@ -455,8 +460,9 @@ fun NotificationSettingsCard() {
                 if (it) playNotificationSound()
             }
             Text(
-                "Background check every 15 minutes. No Firebase in this " +
-                    "build, so alerts arrive by polling, not instant push.",
+                "Instant push (Firebase) the moment a new alert is " +
+                    "created. A background check every 15 minutes stays " +
+                    "on as a backup.",
                 color = Grey, fontSize = 13.sp
             )
             Spacer(Modifier.height(6.dp))
