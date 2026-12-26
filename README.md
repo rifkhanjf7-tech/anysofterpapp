@@ -5,7 +5,7 @@ Not a WebView wrapper.
 
 - Package: `com.anysoft.erppro`
 - App name: **Anysoft ERP**
-- Version: 3.3 (versionCode 24), minSdk 24 — FCM instant push (google-services.json in app/), WorkManager 15-min fallback
+- Version: 3.4 (versionCode 25), minSdk 24 — FCM instant push (google-services.json in app/), WorkManager 15-min fallback
 
 ## Phase 1 (read-only)
 
@@ -168,3 +168,17 @@ artifact.
   checkout/hold send `repair_items[] {repair_ticket_id, amount}`,
   hold/resume preserves them, and sale detail + invoice
   preview/print/WhatsApp show the job details.
+
+## v3.4 — FCM push fix
+
+The v3.3 test push (1 registered token, no server error) never showed
+on the Honor phone: data-only messages may not wake a killed app on
+MagicOS, and POST_NOTIFICATIONS was only requested on the Notifications
+screen. v3.4 (with API/web 3.4): server sends notification+data
+(channel `erp_alerts_sound`, HIGH, default sound) so the system tray
+shows it even when killed; every attempt is logged to `fcm_push_log`
++ error_log (status/error code, never the token); the app requests
+notification permission on entering the main screen (login/restore),
+creates the alert channels at start, always shows test/unknown types
+in the foreground, and adds a Push diagnostics card (permission,
+token suffix, channel, battery, local test + server test push).

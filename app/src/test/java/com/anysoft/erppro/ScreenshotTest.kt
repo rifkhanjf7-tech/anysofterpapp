@@ -1105,6 +1105,21 @@ class ScreenshotTest {
         capture("53-notification-settings")
     }
 
+    @Test
+    fun notificationDiagnosticsCard() {
+        Prefs.fcmToken = "fake-token-abc123"
+        composeRule.setContent {
+            Shell("Notifications", "more", back = true) {
+                Box(Modifier.padding(16.dp)) {
+                    NotificationDiagnosticsCard()
+                }
+            }
+        }
+        waitText("Push diagnostics")
+        waitText("Local test")
+        capture("54-notification-diagnostics")
+    }
+
     private fun fakeResponse(path: String, method: String = "GET"): Any? {
         val route = path.substringAfter("route=", path).substringBefore("&")
         return when {

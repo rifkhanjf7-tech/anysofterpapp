@@ -14,6 +14,8 @@ import android.media.RingtoneManager
 import android.media.ToneGenerator
 import android.media.AudioManager
 import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -157,28 +159,35 @@ fun scheduleNotificationWork(context: Context) {
     }
 }
 
-fun showSystemNotification(
-    context: Context, title: String, body: String, unread: Int,
-    systemId: Int = 1001
-) {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+/** True when this app may post notifications (Android 13+ runtime perm). */
+fun notificationPermissionGranted(context: Context): Boolean =
+    Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
         ContextCompat.checkSelfPermission(
             context, Manifest.permission.POST_NOTIFICATIONS
-        ) != PackageManager.PERMISSION_GRANTED
-    ) {
-        return
-    }
-    val sound = Prefs.notifSound
-    val channelId = if (sound) "erp_alerts_sound" else "erp_alerts_silent"
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-        val manager = context.getSystemService(NotificationManager::class.java)
+        ) == PackageManager.PERMISSION_GRANTED
+
+/**
+ * Create both alert channels (v3.4). Called at app start and before
+ * showing anything: the server payload names erp_alerts_sound, so the
+ * channel must exist before a push lands on a killed app.
+ */
+fun ensureNotificationChannels(context: Context) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+    val manager = context.getSystemService(NotificationManager::class.java)
+        ?: return
+    listOf(true, false).forEach { sound ->
         val channel = NotificationChannel(
-            channelId, "ERP alerts", NotificationManager.IMPORTANCE_HIGH
+            if (sound) "erp_alerts_sound" else "erp_alerts_silent",
+            "ERP alerts", NotificationManager.IMPORTANCE_HIGH
         ).apply {
-            description = "Web orders, low stock, service, dues and daily summary"
+            description =
+                "Web orders, low stock, service, dues and daily summary"
+            enableVibration(true)
             if (sound) {
                 setSound(
-                    RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION),
+                    RingtoneManager.getDefaultUri(
+                        RingtoneManager.TYPE_NOTIFICATION
+                    ),
                     AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_NOTIFICATION).build()
                 )
@@ -186,8 +195,19 @@ fun showSystemNotification(
                 setSound(null, null)
             }
         }
-        manager?.createNotificationChannel(channel)
+        manager.createNotificationChannel(channel)
     }
+}
+
+/** Returns true when the notification was actually posted. */
+fun showSystemNotification(
+    context: Context, title: String, body: String, unread: Int,
+    systemId: Int = 1001
+): Boolean {
+    if (!notificationPermissionGranted(context)) return false
+    ensureNotificationChannels(context)
+    val sound = Prefs.notifSound
+    val channelId = if (sound) "erp_alerts_sound" else "erp_alerts_silent"
     val intent = Intent(context, MainActivity::class.java).apply {
         flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
     }
@@ -208,10 +228,11 @@ fun showSystemNotification(
             if (sound) setDefaults(NotificationCompat.DEFAULT_SOUND)
         }
         .build()
-    try {
+    return try {
         NotificationManagerCompat.from(context).notify(systemId, notification)
+        true
     } catch (e: SecurityException) {
-        // permission revoked between check and post
+        false // permission revoked between check and post
     }
 }
 
@@ -431,12 +452,217 @@ fun NotificationsScreen() {
                 }
             }
         }
+        item { SectionTitle("Push diagnostics") }
+        item { NotificationDiagnosticsCard() }
         item { SectionTitle("Notification settings") }
         item { NotificationSettingsCard() }
         item { Spacer(Modifier.height(16.dp)) }
     }
 }
 
+
+
+@Composable
+private fun DiagRow(label: String, value: String, ok: Boolean) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(label, Modifier.weight(1f), color = Grey, fontSize = 13.sp)
+        Text(
+            value, color = if (ok) Green else Red,
+            fontWeight = FontWeight.Bold, fontSize = 13.sp
+        )
+    }
+}
+
+/**
+ * Push diagnostics (v3.4): why a push did/did not arrive, on one card —
+ * permission, FCM token (suffix only), alert channel, battery
+ * optimisation (Honor/MagicOS kills background apps), plus a local
+ * test notification and a server test push to tell the two apart.
+ */
+@Composable
+fun NotificationDiagnosticsCard() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var refresh by remember { mutableStateOf(0) }
+    var result by remember { mutableStateOf<String?>(null) }
+    var sending by remember { mutableStateOf(false) }
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { refresh++ }
+
+    // Read live system state on every refresh.
+    val permissionOk = remember(refresh) {
+        notificationPermissionGranted(context)
+    }
+    val systemEnabled = remember(refresh) {
+        NotificationManagerCompat.from(context).areNotificationsEnabled()
+    }
+    val token = remember(refresh) { Prefs.fcmToken }
+    val channel = remember(refresh) {
+        ensureNotificationChannels(context)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            context.getSystemService(NotificationManager::class.java)
+                ?.getNotificationChannel("erp_alerts_sound")
+        } else null
+    }
+    val batteryOk = remember(refresh) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            val pm = context.getSystemService(PowerManager::class.java)
+            pm?.isIgnoringBatteryOptimizations(context.packageName) == true
+        } else true
+    }
+    val importanceName = when (channel?.importance) {
+        NotificationManager.IMPORTANCE_HIGH -> "High"
+        NotificationManager.IMPORTANCE_DEFAULT -> "Default"
+        NotificationManager.IMPORTANCE_LOW -> "Low"
+        NotificationManager.IMPORTANCE_MIN -> "Min"
+        NotificationManager.IMPORTANCE_NONE -> "Off"
+        else -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+            "Missing" else "n/a"
+    }
+
+    AppCard {
+        Column {
+            Text(
+                "Push diagnostics", color = Ink,
+                fontWeight = FontWeight.Bold, fontSize = 16.sp
+            )
+            Spacer(Modifier.height(6.dp))
+            DiagRow(
+                "Notification permission",
+                if (permissionOk) "Granted" else "NOT granted", permissionOk
+            )
+            DiagRow(
+                "Notifications enabled (system)",
+                if (systemEnabled) "Yes" else "No", systemEnabled
+            )
+            DiagRow(
+                "FCM token",
+                if (token.isNullOrBlank()) "Missing"
+                else "Registered (…${token.takeLast(6)})",
+                !token.isNullOrBlank()
+            )
+            DiagRow(
+                "Channel erp_alerts_sound",
+                "$importanceName" +
+                    if (channel?.sound != null) " + sound" else "",
+                channel != null &&
+                    channel.importance >= NotificationManager.IMPORTANCE_DEFAULT
+            )
+            DiagRow(
+                "Battery optimisation",
+                if (batteryOk) "Unrestricted" else "Restricted — may block push",
+                batteryOk
+            )
+            if (result != null) {
+                Spacer(Modifier.height(6.dp))
+                Text(result!!, color = Ink, fontSize = 13.sp)
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button(
+                    onClick = {
+                        val shown = showSystemNotification(
+                            context, "Anysoft ERP local test",
+                            "Local test notification — display works.",
+                            0, systemId = 9001
+                        )
+                        result = if (shown)
+                            "Local test posted. Check the notification shade."
+                        else
+                            "Local test BLOCKED: notification permission " +
+                                "is not granted."
+                        refresh++
+                    },
+                    modifier = Modifier.weight(1f).height(46.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Blue)
+                ) { Text("Local test", fontWeight = FontWeight.Bold) }
+                OutlinedButton(
+                    onClick = {
+                        sending = true
+                        result = "Sending server test push…"
+                        scope.launch {
+                            result = try {
+                                fetchAndRegisterFcmToken()
+                                val data = Api.postRoute(
+                                    "notifications/test-push", JSONObject()
+                                ) as? JSONObject
+                                if (data == null) "Server test: no response."
+                                else "Server test: sent ${data.i("sent")}, " +
+                                    "failed ${data.i("failed")}, " +
+                                    "devices ${data.i("tokens")}" +
+                                    if (data.b("fcm_configured")) "."
+                                    else " — FCM not configured on server!"
+                            } catch (e: Exception) {
+                                "Server test failed: " +
+                                    (e.message ?: "unknown error") +
+                                    " (API 3.4 needed)"
+                            }
+                            sending = false
+                            refresh++
+                        }
+                    },
+                    enabled = !sending,
+                    modifier = Modifier.weight(1f).height(46.dp),
+                    shape = RoundedCornerShape(12.dp)
+                ) { Text("Server test push", fontWeight = FontWeight.Bold) }
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (!permissionOk &&
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            try {
+                                permissionLauncher.launch(
+                                    Manifest.permission.POST_NOTIFICATIONS
+                                )
+                            } catch (e: Exception) {
+                                result = "Permission prompt unavailable — " +
+                                    "allow notifications in phone Settings."
+                            }
+                        },
+                        modifier = Modifier.weight(1f).height(46.dp),
+                        shape = RoundedCornerShape(12.dp)
+                    ) { Text("Allow notifications", fontWeight = FontWeight.Bold) }
+                }
+                OutlinedButton(
+                    onClick = {
+                        try {
+                            context.startActivity(
+                                Intent(
+                                    Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS
+                                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        } catch (e: Exception) {
+                            result = "Open phone Settings > Battery > " +
+                                "Anysoft ERP > Unrestricted."
+                        }
+                    },
+                    modifier = Modifier.weight(1f).height(46.dp),
+                    shape = RoundedCornerShape(12.dp)
+                ) { Text("Battery settings", fontWeight = FontWeight.Bold) }
+                OutlinedButton(
+                    onClick = { refresh++ },
+                    modifier = Modifier.weight(1f).height(46.dp),
+                    shape = RoundedCornerShape(12.dp)
+                ) { Text("Refresh", fontWeight = FontWeight.Bold) }
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "On Honor phones also allow: Settings > Apps > Anysoft " +
+                    "ERP > Battery = Unrestricted, and turn on " +
+                    "“Allow notifications”.",
+                color = Grey, fontSize = 12.sp
+            )
+        }
+    }
+}
 
 /** Settings card (also screenshot-tested on its own). */
 @Composable
@@ -461,8 +687,8 @@ fun NotificationSettingsCard() {
             }
             Text(
                 "Instant push (Firebase) the moment a new alert is " +
-                    "created. A background check every 15 minutes stays " +
-                    "on as a backup.",
+                    "created, even when the app is closed. A background " +
+                    "check every 15 minutes stays on as a backup.",
                 color = Grey, fontSize = 13.sp
             )
             Spacer(Modifier.height(6.dp))

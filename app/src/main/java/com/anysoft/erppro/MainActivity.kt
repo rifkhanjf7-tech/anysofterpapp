@@ -2,8 +2,14 @@
 
 package com.anysoft.erppro
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -37,6 +43,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -47,6 +54,10 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Prefs.init(this)
+        // Create the alert channels up front (v3.4): the server payload
+        // names erp_alerts_sound, and that channel must already exist
+        // when a push arrives while the app is killed.
+        ensureNotificationChannels(this)
         if (Prefs.notifEnabled) scheduleNotificationWork(this)
         setContent {
             MaterialTheme(
@@ -114,8 +125,30 @@ private fun AppRoot() {
 
     // v3.3: register this device for instant FCM push once signed in
     // (saved-session restore and fresh login both land on MAIN).
+    // v3.4: also ask for POST_NOTIFICATIONS right here — before, it was
+    // only requested on the Notifications screen, so a user who never
+    // opened that screen silently received nothing.
+    val context = LocalContext.current
+    val notifPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { }
     LaunchedEffect(phase) {
-        if (phase == Phase.MAIN) fetchAndRegisterFcmToken()
+        if (phase == Phase.MAIN) {
+            fetchAndRegisterFcmToken()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                ContextCompat.checkSelfPermission(
+                    context, Manifest.permission.POST_NOTIFICATIONS
+                ) != PackageManager.PERMISSION_GRANTED
+            ) {
+                try {
+                    notifPermissionLauncher.launch(
+                        Manifest.permission.POST_NOTIFICATIONS
+                    )
+                } catch (e: Exception) {
+                    // Prompt unavailable; diagnostics card can retry.
+                }
+            }
+        }
     }
 
     Box(Modifier.fillMaxSize().background(Bg)) {
