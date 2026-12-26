@@ -61,9 +61,6 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
 
-private fun todayIso(): String =
-    SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Calendar.getInstance().time)
-
 /**
  * Expenses (v3.0, API 3.0): web parity — category is a COA Expense account,
  * cash/bank/cheque payment, journal + bank balance posted by the API.
