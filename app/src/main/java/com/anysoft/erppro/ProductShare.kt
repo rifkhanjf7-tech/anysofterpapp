@@ -398,21 +398,22 @@ fun renderProductShareCard(
     val headerH = if (sloganLines.size > 1) 150f else 116f
     val gapAfterHeader = 30f
     val photoH = 440f
-    val gapAfterPhoto = 34f
-    val namePaint = paint(56f, pal.title, bold = true, italic = true)
+    val gapAfterPhoto = 42f
+    val namePaint = paint(54f, pal.title, bold = true)
     val nameLines = wrap(p.s("name") ?: "-", namePaint, contentW - 24f).take(2)
-    val nameLineH = 66f
+    val nameLineH = 62f
     val sub = listOfNotNull(p.s("category_name"), p.s("brand_name"))
         .filter { it.isNotBlank() }.joinToString("  •  ")
-    val subH = if (sub.isNotBlank()) 50f else 12f
-    val gapBeforePrice = 22f
-    val pricePillH = 96f
-    val gapAfterPrice = 26f
+    val subH = if (sub.isNotBlank()) 46f else 12f
+    val gapBeforePrice = 34f // includes centred accent divider
+    val pricePillH = 92f
+    val gapAfterPrice = 30f
     val featuresH = 146f // icon + up to 2 label lines, clear of variant rows
-    val variantRowH = 118f
-    val variantGap = 16f
+    val variantRowH = 112f
+    val variantGap = 14f
+    val variantsHeadH = if (variants.isEmpty()) 0f else 46f
     val variantsH = if (variants.isEmpty()) 0f
-        else variants.size * variantRowH + (variants.size - 1) * variantGap
+        else variantsHeadH + variants.size * variantRowH + (variants.size - 1) * variantGap
     val gapBeforeBar = 30f
     val barH = 122f
     val footerH = 52f
@@ -491,13 +492,13 @@ fun renderProductShareCard(
     }
     if (sub.isNotBlank()) {
         y += subH
-        val subPaint = fit(sub, 36f, contentW - 24f, pal.sub, bold = false).apply {
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.ITALIC)
-        }
-        centred(canvas, ellipsize(sub, subPaint, contentW - 24f), y - 12f, subPaint)
+        val subText = sub.uppercase()
+        val subPaint = fit(subText, 28f, contentW - 24f, pal.sub)
+        centred(canvas, ellipsize(subText, subPaint, contentW - 24f), y - 10f, subPaint)
     } else y += subH
 
-    // ---- Gold price pill ----
+    // ---- Accent divider + price pill ----
+    canvas.drawRoundRect(RectF(width / 2f - 60f, y + 12f, width / 2f + 60f, y + 17f), 3f, 3f, fill(pal.accent))
     y += gapBeforePrice
     val priceText = rs(p.d("price"))
     val pp = fit(priceText, 60f, contentW - 180f, pal.priceText)
@@ -513,20 +514,28 @@ fun renderProductShareCard(
         "✓" to "100% Genuine", "★" to "Warranty",
         "➤" to "Island-wide Delivery", "●" to if (p.d("stock") > 0) "In Stock" else "Order Now"
     )
+    canvas.drawRoundRect(RectF(pad, y, width - pad, y + featuresH), 26f, 26f, fill(pal.placeholderBg))
     val colW = contentW / features.size
     features.forEachIndexed { i, (icon, label) ->
         val cx = pad + colW * i + colW / 2f
-        canvas.drawCircle(cx, y + 30f, 30f, stroke(pal.accent, 3f))
+        canvas.drawCircle(cx, y + 40f, 29f, stroke(pal.accent, 3f))
         val ip = paint(30f, pal.accent, bold = true)
-        canvas.drawText(icon, cx - ip.measureText(icon) / 2f, y + 41f, ip)
+        canvas.drawText(icon, cx - ip.measureText(icon) / 2f, y + 51f, ip)
         val lp = paint(23f, pal.featureText, bold = true)
         wrap(label, lp, colW - 14f).take(2).forEachIndexed { li, line ->
-            canvas.drawText(line, cx - lp.measureText(line) / 2f, y + 94f + li * 30f, lp)
+            canvas.drawText(line, cx - lp.measureText(line) / 2f, y + 102f + li * 30f, lp)
         }
     }
     y += featuresH
 
     // ---- Variant rows (photo, name, price — full width, never clipped) ----
+    if (variants.isNotEmpty()) {
+        canvas.drawText("VARIANTS", pad + 4f, y + 30f, paint(26f, pal.accent, bold = true))
+        val count = "${variants.size} option${if (variants.size == 1) "" else "s"}"
+        val cp = paint(26f, pal.muted)
+        canvas.drawText(count, width - pad - 4f - cp.measureText(count), y + 30f, cp)
+        y += variantsHeadH
+    }
     variants.forEachIndexed { i, v ->
         val row = RectF(pad, y, width - pad, y + variantRowH)
         canvas.drawRoundRect(row, 26f, 26f, fill(pal.variantRowBg))
