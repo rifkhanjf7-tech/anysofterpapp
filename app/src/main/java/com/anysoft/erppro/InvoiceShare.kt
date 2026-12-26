@@ -581,7 +581,8 @@ fun renderInvoiceBitmap(doc: InvoiceDoc, logo: Bitmap? = null): Bitmap {
     } else "Thank you for shopping with us!"
     val thanksPaint = paint(36f, green, bold = true)
     canvas.drawText(thanks, (width - thanksPaint.measureText(thanks)) / 2f, y, thanksPaint)
-    val footerText = doc.settings.footer.takeIf { it.isNotBlank() } ?: doc.footer?.takeIf { it.isNotBlank() }
+    val footerText = (doc.settings.footer.takeIf { it.isNotBlank() } ?: doc.footer?.takeIf { it.isNotBlank() })
+        ?.takeIf { !it.trim().equals(thanks, ignoreCase = true) }
     if (footerText != null) {
         val fp = paint(28f, grey)
         wrapText(footerText, fp, contentW).take(2).forEach { line ->
