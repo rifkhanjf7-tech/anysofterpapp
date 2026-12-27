@@ -159,9 +159,10 @@ private fun WarehouseHomeScreen(onOpen: (String) -> Unit) {
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Badge("Total stock ${s.i("total_stock_qty")}", Color.White, BlueDark)
                             Badge("Assigned ${s.i("assigned_qty")}", BlueLight, BlueDark)
-                            if (s.i("unassigned_qty") > 0) {
-                                Badge("Unassigned ${s.i("unassigned_qty")}", AmberLight, Amber)
-                            }
+                        }
+                        if (s.i("unassigned_qty") > 0) {
+                            Spacer(Modifier.height(6.dp))
+                            Badge("Unassigned ${s.i("unassigned_qty")}", AmberLight, Amber)
                         }
                     }
                 }
@@ -276,7 +277,7 @@ private fun WarehouseListScreen(
                                 Column(Modifier.weight(1f)) {
                                     Text(
                                         w.s("name") ?: "-", fontWeight = FontWeight.Bold,
-                                        maxLines = 1, overflow = TextOverflow.Ellipsis
+                                        maxLines = 2, overflow = TextOverflow.Ellipsis
                                     )
                                     val sub = listOfNotNull(
                                         w.s("code")?.takeIf { it.isNotBlank() },
@@ -1052,7 +1053,7 @@ private fun BomListScreen(onBack: () -> Unit) {
                                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Text(
                                         "Makes ${qty(b.d("output_qty"))} x ${b.s("finished_product_name")}",
-                                        color = Grey, fontSize = 12.sp, maxLines = 1,
+                                        color = Grey, fontSize = 12.sp, maxLines = 2,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
@@ -1360,7 +1361,7 @@ private fun ProductionListScreen(onBack: () -> Unit) {
                             }
                             Text(
                                 "${o.s("finished_product_name")} x ${o.i("qty")} → ${o.s("warehouse_name")}",
-                                color = Ink, fontSize = 13.sp, maxLines = 1,
+                                color = Ink, fontSize = 13.sp, maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
