@@ -184,18 +184,18 @@ class ScreenshotTest {
     @Test
     fun splash() {
         composeRule.setContent { SplashScreen() }
-        waitText("Anysoft ERP")
+        waitText("Smart Business Management")
         capture("00-splash")
     }
 
     @Test
     fun dashboard() {
         composeRule.setContent {
-            Shell("Dashboard", "dashboard") {
+            Shell(null, "dashboard") {
                 DashboardScreen(onOpenTab = {}, onOpenProduct = {}, onOpenSale = {})
             }
         }
-        waitText("TODAY'S SALES")
+        waitText("Welcome back")
         capture("01-dashboard")
     }
 
@@ -1187,6 +1187,14 @@ class ScreenshotTest {
                 .put("total_customers", 132).put("total_suppliers", 18)
                 .put("low_stock_count", 7).put("active_repairs", 3)
                 .put("pending_commission", 8750.0)
+                .put("sales_7days", JSONArray()
+                    .put(JSONObject().put("date", "2026-12-21").put("total", 62000.0))
+                    .put(JSONObject().put("date", "2026-12-22").put("total", 48000.0))
+                    .put(JSONObject().put("date", "2026-12-23").put("total", 71000.0))
+                    .put(JSONObject().put("date", "2026-12-24").put("total", 84000.0))
+                    .put(JSONObject().put("date", "2026-12-25").put("total", 125500.0))
+                    .put(JSONObject().put("date", "2026-12-26").put("total", 98000.0))
+                    .put(JSONObject().put("date", "2026-12-27").put("total", 110000.0)))
                 .put(
                     "recent_sales", JSONArray()
                         .put(

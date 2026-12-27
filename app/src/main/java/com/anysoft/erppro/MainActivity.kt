@@ -156,7 +156,7 @@ private fun AppRoot() {
 
     Box(Modifier.fillMaxSize().background(Bg)) {
         when (phase) {
-            Phase.CHECKING -> LoadingBox()
+            Phase.CHECKING -> SplashScreen()
             Phase.SERVER -> ServerScreen(
                 onSaved = { phase = Phase.LOGIN },
                 onBack = { phase = Phase.LOGIN }
@@ -277,7 +277,7 @@ private fun MainShell(onLogout: () -> Unit, onChangeServer: () -> Unit) {
         containerColor = Bg,
         topBar = {
             // POS has its own design header (POS/New Sale + customer + Hold)
-            if (!(tab == "pos" && !showBack)) TopAppBar(
+            if (!((tab == "pos" || tab == "dashboard") && !showBack)) TopAppBar(
                 title = { Text(title, fontWeight = FontWeight.Bold, color = Color.White) },
                 navigationIcon = {
                     if (showBack) {
