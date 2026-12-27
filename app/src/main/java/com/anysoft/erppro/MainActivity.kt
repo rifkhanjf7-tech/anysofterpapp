@@ -225,7 +225,7 @@ private fun MainShell(onLogout: () -> Unit, onChangeServer: () -> Unit) {
         when (key) {
             "customers", "suppliers", "purchases", "quotations",
             "brands", "categories", "units", "reports", "settings", "expenses",
-            "invoice-settings", "notifications" -> secondary = key
+            "invoice-settings", "notifications", "warehouse" -> secondary = key
             else -> {
                 secondary = null
                 tab = key
@@ -253,6 +253,7 @@ private fun MainShell(onLogout: () -> Unit, onChangeServer: () -> Unit) {
         secondary == "invoice-settings" -> "Invoice Settings"
         secondary == "notifications" -> "Notifications"
         secondary == "expenses" -> "Expenses"
+        secondary == "warehouse" -> "Warehouse & Production"
         else -> tabs.firstOrNull { it.key == tab }?.label ?: "Anysoft ERP"
     }
     val showBack = productId != null || productFormId != null || saleId != null ||
@@ -384,6 +385,7 @@ private fun MainShell(onLogout: () -> Unit, onChangeServer: () -> Unit) {
                 secondary == "units" -> ManageScreen("units")
                 secondary == "reports" -> ReportsScreen()
                 secondary == "expenses" -> ExpensesScreen()
+                secondary == "warehouse" -> WarehouseProductionScreen()
                 secondary == "invoice-settings" -> InvoiceSettingsScreen()
                 secondary == "notifications" -> NotificationsScreen(onOpenRelated = { type ->
                     secondary = when (type) {

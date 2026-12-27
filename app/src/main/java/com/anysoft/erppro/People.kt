@@ -468,11 +468,14 @@ fun MoreScreen(
                     }
                 }
             }
-            item { SectionTitle("Production") }
+
+        }
+        if (whCanView()) {
+            item { SectionTitle("Warehouse & Production") }
             item {
                 AppCard {
                     Column {
-                        MoreRow(Icons.Filled.Category, "Production", "BOM and production orders", comingSoon = true) {}
+                        MoreRow(Icons.Filled.Category, "Warehouse & Production", "Warehouses, transfers, BOM and production") { onOpenTab("warehouse") }
                     }
                 }
             }
@@ -502,7 +505,7 @@ fun MoreScreen(
                     KeyValue("Server", Prefs.server)
                     user?.s("username")?.let { KeyValue("Username", it) }
                     user?.s("role")?.let { KeyValue("Role", it) }
-                    KeyValue("App version", "3.2")
+                    KeyValue("App version", "3.7")
                 }
             }
         }

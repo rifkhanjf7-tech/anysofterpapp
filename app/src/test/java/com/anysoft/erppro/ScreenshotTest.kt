@@ -1132,6 +1132,58 @@ class ScreenshotTest {
         capture("54-notification-diagnostics")
     }
 
+
+    @Test
+    fun warehouseHomeAndList() {
+        composeRule.setContent {
+            Shell("Warehouse & Production", "more", back = true) { WarehouseProductionScreen() }
+        }
+        waitText("Stock by warehouse")
+        capture("55-warehouse-home")
+        composeRule.onNodeWithText("Warehouses").performClick()
+        waitText("Main Warehouse Mawanella")
+        capture("56-warehouses-list")
+        composeRule.onNodeWithText("Main Warehouse Mawanella").performClick()
+        waitText("Copper Wire Roll 100m")
+        capture("57-warehouse-stock")
+    }
+
+    @Test
+    fun transferAndBomAndProduction() {
+        composeRule.setContent {
+            Shell("Warehouse & Production", "more", back = true) { WarehouseProductionScreen() }
+        }
+        waitText("Stock Transfers")
+        composeRule.onNodeWithText("Stock Transfers").performClick()
+        waitText("TRF-20261227-0001")
+        capture("58-stock-transfers")
+    }
+
+    @Test
+    fun bomList() {
+        composeRule.setContent {
+            Shell("Warehouse & Production", "more", back = true) { WarehouseProductionScreen() }
+        }
+        waitText("BOM Recipes")
+        composeRule.onNodeWithText("BOM Recipes").performClick()
+        waitText("LED Lamp Production Recipe")
+        capture("59-bom-list")
+    }
+
+    @Test
+    fun productionListAndCreate() {
+        composeRule.setContent {
+            Shell("Warehouse & Production", "more", back = true) { WarehouseProductionScreen() }
+        }
+        waitText("Production Orders")
+        composeRule.onNodeWithText("Production Orders").performClick()
+        waitText("PRD-20261227-0001")
+        capture("60-production-list")
+        composeRule.onNodeWithContentDescription("New production order").performClick()
+        waitText("Components needed")
+        capture("61-production-create")
+    }
+
     private fun fakeResponse(path: String, method: String = "GET"): Any? {
         val route = path.substringAfter("route=", path).substringBefore("&")
         return when {
@@ -1377,6 +1429,93 @@ class ScreenshotTest {
                         .put("payee_name", "City Delivery Service")))
                 .put("total", 3).put("total_amount", 130900.0)
                 .put("cash_total", 38500.0).put("bank_total", 92400.0)
+            route == "reports/warehouse-stock" -> JSONObject()
+                .put("warehouses", JSONArray()
+                    .put(JSONObject().put("id", 1).put("name", "Main Warehouse Mawanella")
+                        .put("is_default", true).put("is_active", true)
+                        .put("stock_qty", 1240).put("item_count", 86).put("stock_value", 2450000.0))
+                    .put(JSONObject().put("id", 2).put("name", "Branch Store Kegalle")
+                        .put("is_default", false).put("is_active", true)
+                        .put("stock_qty", 320).put("item_count", 24).put("stock_value", 640000.0)))
+                .put("unassigned_qty", 45).put("unassigned_value", 90000.0)
+                .put("total_stock_qty", 1605).put("assigned_qty", 1560)
+            route == "warehouses" -> JSONArray()
+                .put(JSONObject().put("id", 1).put("name", "Main Warehouse Mawanella")
+                    .put("code", "MAIN").put("address", "Blue Water Complex, Mawanella")
+                    .put("is_default", true).put("is_active", true)
+                    .put("stock_qty", 1240).put("item_count", 86).put("stock_value", 2450000.0))
+                .put(JSONObject().put("id", 2).put("name", "Branch Store Kegalle")
+                    .put("code", "BR-KGL").put("address", "Kandy Road, Kegalle")
+                    .put("is_default", false).put("is_active", true)
+                    .put("stock_qty", 320).put("item_count", 24).put("stock_value", 640000.0))
+            route.startsWith("warehouses/") && route.endsWith("/stock") -> JSONObject()
+                .put("items", JSONArray()
+                    .put(JSONObject().put("variant_id", 10).put("product_id", 1)
+                        .put("product_name", "Copper Wire Roll 100m").put("variant_name", "Standard")
+                        .put("sku", "WIRE-100M").put("qty", 40).put("total_stock", 50)
+                        .put("assigned_total", 50).put("unassigned", 0)
+                        .put("cost_price", 100.0).put("value", 4000.0))
+                    .put(JSONObject().put("variant_id", 30).put("product_id", 3)
+                        .put("product_name", "LED Table Lamp with USB Charging Port")
+                        .put("variant_name", "Warm White").put("sku", "LAMP-LED-WW")
+                        .put("qty", 15).put("total_stock", 15)
+                        .put("assigned_total", 15).put("unassigned", 0)
+                        .put("cost_price", 298.0).put("value", 4470.0)))
+                .put("total", 2)
+            route == "stock-transfers" -> JSONObject()
+                .put("items", JSONArray()
+                    .put(JSONObject().put("id", 1).put("transfer_no", "TRF-20261227-0001")
+                        .put("from_warehouse_name", "Main Warehouse Mawanella")
+                        .put("to_warehouse_name", "Branch Store Kegalle")
+                        .put("transfer_date", "2026-12-27").put("status", "completed")
+                        .put("total_qty", 10)
+                        .put("items", JSONArray().put(JSONObject()
+                            .put("product_name", "Copper Wire Roll 100m").put("qty", 10)))))
+                .put("total", 1)
+            route == "boms" -> JSONObject()
+                .put("items", JSONArray()
+                    .put(JSONObject().put("id", 1).put("name", "LED Lamp Production Recipe")
+                        .put("finished_variant_id", 30).put("finished_product_id", 3)
+                        .put("finished_product_name", "LED Table Lamp with USB Charging Port")
+                        .put("finished_variant_name", "Warm White").put("finished_sku", "LAMP-LED-WW")
+                        .put("output_qty", 1.0).put("is_active", true)
+                        .put("component_count", 3).put("estimated_cost", 320.0)
+                        .put("estimated_unit_cost", 320.0)
+                        .put("items", JSONArray()
+                            .put(JSONObject().put("variant_id", 10).put("product_id", 1)
+                                .put("product_name", "Copper Wire Roll 100m")
+                                .put("variant_name", "Standard").put("sku", "WIRE-100M")
+                                .put("qty", 2.0).put("unit", "m").put("wastage_pct", 10.0)
+                                .put("cost_price", 100.0))
+                            .put(JSONObject().put("variant_id", 20).put("product_id", 2)
+                                .put("product_name", "Plastic Lamp Case")
+                                .put("variant_name", "Standard").put("sku", "CASE-1")
+                                .put("qty", 1.0).put("unit", "pcs").put("wastage_pct", 0.0)
+                                .put("cost_price", 60.0))
+                            .put(JSONObject().put("variant_id", 40).put("product_id", 4)
+                                .put("product_name", "Screw Pack M3")
+                                .put("variant_name", "Standard").put("sku", "SCR-M3")
+                                .put("qty", 4.0).put("unit", "pcs").put("wastage_pct", 0.0)
+                                .put("cost_price", 10.0)))))
+                .put("total", 1)
+            route == "production-orders" -> JSONObject()
+                .put("items", JSONArray()
+                    .put(JSONObject().put("id", 1).put("order_no", "PRD-20261227-0001")
+                        .put("bom_name", "LED Lamp Production Recipe")
+                        .put("warehouse_name", "Main Warehouse Mawanella")
+                        .put("finished_product_name", "LED Table Lamp with USB Charging Port")
+                        .put("qty", 10).put("production_date", "2026-12-27")
+                        .put("status", "completed").put("total_cost", 2980.0)
+                        .put("unit_cost", 298.0)
+                        .put("items", JSONArray()))
+                    .put(JSONObject().put("id", 2).put("order_no", "PRD-20261227-0002")
+                        .put("bom_name", "LED Lamp Production Recipe")
+                        .put("warehouse_name", "Main Warehouse Mawanella")
+                        .put("finished_product_name", "LED Table Lamp with USB Charging Port")
+                        .put("qty", 25).put("production_date", "2026-12-27")
+                        .put("status", "draft").put("total_cost", 0.0).put("unit_cost", 0.0)
+                        .put("items", JSONArray())))
+                .put("total", 2)
             route == "banks" -> JSONArray()
                 .put(JSONObject().put("id", 1).put("name", "HNB"))
                 .put(JSONObject().put("id", 2).put("name", "Commercial Bank"))
