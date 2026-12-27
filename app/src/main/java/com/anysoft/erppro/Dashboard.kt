@@ -219,7 +219,7 @@ fun DashboardScreen(
                             ) {
                                 Text(
                                     if (name.isNotBlank()) "Welcome back, $name!" else "Welcome back!",
-                                    fontWeight = FontWeight.ExtraBold, fontSize = 23.sp, color = Navy,
+                                    fontWeight = FontWeight.ExtraBold, fontSize = 20.sp, color = Navy,
                                     modifier = Modifier.weight(1f), maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -235,7 +235,7 @@ fun DashboardScreen(
                                     )
                                     Spacer(Modifier.width(4.dp))
                                     Text(
-                                        SimpleDateFormat("EEE, d MMM", Locale.US)
+                                        SimpleDateFormat("d MMM", Locale.US)
                                             .format(Calendar.getInstance().time),
                                         fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Navy
                                     )
@@ -276,7 +276,7 @@ fun DashboardScreen(
                             )
                             MiniStat(
                                 Modifier.weight(1f), listOf(Orange, Color(0xFFFFB02E)),
-                                Icons.Filled.AccountBalanceWallet, "Month Expenses",
+                                Icons.Filled.AccountBalanceWallet, "Expenses",
                                 rsShort(d.d("month_expenses")),
                                 "Today ${rsShort(d.d("today_expenses"))}"
                             )
@@ -481,7 +481,7 @@ private fun GradientStat(
     label: String, value: String, sub: String
 ) {
     Box(
-        modifier.height(128.dp)
+        modifier.height(118.dp)
             .shadow(8.dp, RoundedCornerShape(22.dp))
             .clip(RoundedCornerShape(22.dp))
             .background(Brush.linearGradient(colors))
@@ -544,7 +544,7 @@ private fun MiniStat(
         Column {
             Text(label, color = Grey, fontSize = 11.sp, maxLines = 1)
             Text(
-                value, fontWeight = FontWeight.ExtraBold, fontSize = 17.sp,
+                value, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp,
                 color = Navy, maxLines = 1, overflow = TextOverflow.Ellipsis
             )
             Text(sub, color = Grey, fontSize = 10.sp, maxLines = 1)
@@ -556,7 +556,7 @@ private fun MiniStat(
 private fun SalesLineChart(data: List<Pair<String, Double>>) {
     val max = data.maxOf { it.second }.takeIf { it > 0 } ?: 1.0
     Column(Modifier.fillMaxWidth()) {
-        Canvas(Modifier.fillMaxWidth().height(128.dp)) {
+        Canvas(Modifier.fillMaxWidth().height(108.dp)) {
             val padX = 10f
             val top = 16f
             val bottom = size.height - 8f

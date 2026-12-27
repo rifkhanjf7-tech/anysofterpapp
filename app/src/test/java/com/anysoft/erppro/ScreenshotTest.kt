@@ -197,6 +197,9 @@ class ScreenshotTest {
         }
         waitText("Welcome back")
         capture("01-dashboard")
+        composeRule.onNodeWithText("Quick Actions").performScrollTo()
+        composeRule.waitForIdle()
+        capture("01b-dashboard-quick-actions")
     }
 
     @Test
