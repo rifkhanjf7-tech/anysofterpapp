@@ -38,6 +38,8 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInput
@@ -197,7 +199,7 @@ class ScreenshotTest {
         }
         waitText("Welcome back")
         capture("01-dashboard")
-        composeRule.onNodeWithText("Quick Actions").performScrollTo()
+        composeRule.onNode(hasScrollAction()).performTouchInput { swipeUp() }
         composeRule.waitForIdle()
         capture("01b-dashboard-quick-actions")
     }

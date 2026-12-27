@@ -481,7 +481,7 @@ private fun GradientStat(
     label: String, value: String, sub: String
 ) {
     Box(
-        modifier.height(118.dp)
+        modifier.height(128.dp)
             .shadow(8.dp, RoundedCornerShape(22.dp))
             .clip(RoundedCornerShape(22.dp))
             .background(Brush.linearGradient(colors))
