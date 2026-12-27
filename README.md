@@ -5,7 +5,7 @@ Not a WebView wrapper.
 
 - Package: `com.anysoft.erppro`
 - App name: **Anysoft ERP**
-- Version: 3.4 (versionCode 25), minSdk 24 — FCM instant push (google-services.json in app/), WorkManager 15-min fallback
+- Version: 3.8 (versionCode 29) — warehouse/BOM web parity + default-warehouse auto move on POS/purchase/returns, minSdk 24 — FCM instant push (google-services.json in app/), WorkManager 15-min fallback
 
 ## Phase 1 (read-only)
 

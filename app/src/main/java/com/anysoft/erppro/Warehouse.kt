@@ -64,7 +64,8 @@ import org.json.JSONObject
 import kotlin.math.ceil
 
 /**
- * Warehouse + BOM / Production (v3.7, API 3.7).
+ * Warehouse + BOM / Production (v3.8, API 3.8). Web ERP pages added;
+ * default warehouse auto-moves on POS sale / purchase / returns.
  * Warehouse stock is a location split only — total stock stays the
  * product/variant stock. Transfers move location only (no delivery
  * cost). Production deducts BOM components and adds finished stock.
@@ -176,6 +177,19 @@ private fun WarehouseHomeScreen(onOpen: (String) -> Unit) {
                     WhMenuRow(Icons.Filled.SwapHoriz, "Stock Transfers", "Move stock between warehouses") { onOpen("transfers") }
                     WhMenuRow(Icons.Filled.Category, "BOM Recipes", "Finished product and components") { onOpen("boms") }
                     WhMenuRow(Icons.Filled.Factory, "Production Orders", "Produce from BOM, deduct components") { onOpen("production") }
+                }
+            }
+        }
+        item {
+            AppCard {
+                Column {
+                    Text("Default warehouse auto-move", fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "POS sale deducts from the default warehouse first. " +
+                            "Purchase and sales return add to default. " +
+                            "No default warehouse = stock stays unassigned.",
+                        color = Grey, fontSize = 13.sp
+                    )
                 }
             }
         }
@@ -388,7 +402,7 @@ private fun WarehouseFormDialog(
                 FormField("Address", address, { address = it })
                 FormField("Phone", phone, { phone = it }, keyboardType = KeyboardType.Phone)
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Default warehouse", Modifier.weight(1f))
+                    Text("Default warehouse (POS/purchase auto-move)", Modifier.weight(1f))
                     Switch(checked = isDefault, onCheckedChange = { isDefault = it })
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
