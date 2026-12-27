@@ -180,19 +180,6 @@ private fun WarehouseHomeScreen(onOpen: (String) -> Unit) {
                 }
             }
         }
-        item {
-            AppCard {
-                Column {
-                    Text("Default warehouse auto-move", fontWeight = FontWeight.SemiBold)
-                    Text(
-                        "POS sale deducts from the default warehouse first. " +
-                            "Purchase and sales return add to default. " +
-                            "No default warehouse = stock stays unassigned.",
-                        color = Grey, fontSize = 13.sp
-                    )
-                }
-            }
-        }
         summary?.arr("warehouses")?.takeIf { it.isNotEmpty() }?.let { rows ->
             item { SectionTitle("Stock by warehouse") }
             items(rows) { w ->
@@ -212,6 +199,19 @@ private fun WarehouseHomeScreen(onOpen: (String) -> Unit) {
                             color = Grey, fontSize = 13.sp
                         )
                     }
+                }
+            }
+        }
+        item {
+            AppCard {
+                Column {
+                    Text("Default warehouse auto-move", fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "POS sale deducts from the default warehouse first. " +
+                            "Purchase and sales return add to default. " +
+                            "No default warehouse = stock stays unassigned.",
+                        color = Grey, fontSize = 13.sp
+                    )
                 }
             }
         }
