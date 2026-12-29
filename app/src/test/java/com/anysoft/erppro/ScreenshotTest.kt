@@ -1324,7 +1324,7 @@ class ScreenshotTest {
         val cols = 4
         val thumbW = 360
         val rows = (templates.size + cols - 1) / cols
-        val cellH = 470
+        val cellH = 620
         val sheet = android.graphics.Bitmap.createBitmap(
             cols * thumbW, rows * cellH, android.graphics.Bitmap.Config.ARGB_8888
         )
