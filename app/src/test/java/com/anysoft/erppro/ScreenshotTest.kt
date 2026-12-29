@@ -1235,7 +1235,18 @@ class ScreenshotTest {
         waitText("6963289566893")
         capture("62-sale-return-web")
         // Choosing the serial sets return qty 1 (web behaviour).
-        composeRule.onNodeWithTag("return-serial-id:91").performScrollTo().performClick()
+        // Retry: scroll animation can swallow the first tap in CI.
+        var selected = false
+        repeat(4) {
+            if (!selected) {
+                composeRule.onNodeWithTag("return-serial-id:91")
+                    .performScrollTo().performClick()
+                composeRule.waitForIdle()
+                selected = composeRule
+                    .onAllNodesWithText("1 / 1 selected", substring = true)
+                    .fetchSemanticsNodes().isNotEmpty()
+            }
+        }
         waitText("1 / 1 selected")
         composeRule.onNodeWithText("Refund Payment Settlement").performScrollTo()
         waitText("COMPLETE SALES RETURN")
@@ -1276,6 +1287,8 @@ class ScreenshotTest {
 
     @Test
     fun changePasswordForm() {
+        // Password cursor blink never idles in CI; freeze the clock.
+        composeRule.mainClock.autoAdvance = false
         composeRule.setContent {
             Shell("Dashboard", "home") { ChangePasswordDialog(onDismiss = {}) }
         }
