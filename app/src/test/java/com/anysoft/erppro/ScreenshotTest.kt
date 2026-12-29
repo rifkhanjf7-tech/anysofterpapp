@@ -1184,6 +1184,64 @@ class ScreenshotTest {
         capture("61-production-create")
     }
 
+
+    @Test
+    fun saleReturnWebParity() {
+        val sale = JSONObject()
+            .put("id", 7574).put("invoice_no", "INV-20261230-7574")
+            .put("created_at", "2026-12-30 04:24:00")
+            .put("customer_name", "Walking Customer")
+            .put("grand_total", 1500.0).put("returns_total", 500.0)
+            .put("return_status", "PARTIAL RETURN")
+            .put(
+                "customer", JSONObject()
+                    .put("name", "Walking Customer").put("phone", "N/A")
+            )
+            .put(
+                "items", JSONArray()
+                    .put(
+                        JSONObject()
+                            .put("id", 11).put("product_name", "Ant")
+                            .put("variant_name", "Default").put("sku", "890000000063")
+                            .put("quantity", 1).put("unit_price", 500.0)
+                            .put("total_price", 500.0).put("line_type", "product")
+                            .put("prev_returned", 0).put("available_to_return", 1)
+                            .put(
+                                "sold_serials", JSONArray().put(
+                                    JSONObject().put("id", 91)
+                                        .put("imei_serial", "6963289566893")
+                                        .put("status", "SOLD")
+                                )
+                            )
+                    )
+                    .put(
+                        JSONObject()
+                            .put("id", 12).put("product_name", "USB Cable")
+                            .put("variant_name", "Default").put("sku", "USB-C-1M")
+                            .put("quantity", 2).put("unit_price", 500.0)
+                            .put("total_price", 1000.0).put("line_type", "product")
+                            .put("prev_returned", 2).put("available_to_return", 0)
+                            .put("sold_serials", JSONArray())
+                    )
+            )
+        composeRule.setContent {
+            Shell("Sales Return", "sales", back = true) {
+                SaleReturnScreen(sale = sale, onDone = {}, onBack = {})
+            }
+        }
+        waitText("Process Sales Return & Refund Settlement")
+        waitText("Invoice Summary Details")
+        waitText("Choose Sold Serial(s) Being Returned:")
+        waitText("6963289566893")
+        capture("62-sale-return-web")
+        // Choosing the serial sets return qty 1 (web behaviour).
+        composeRule.onNodeWithText("6963289566893").performScrollTo().performClick()
+        waitText("1 / 1 selected")
+        composeRule.onNodeWithText("Refund Payment Settlement").performScrollTo()
+        waitText("COMPLETE SALES RETURN")
+        capture("63-sale-return-settlement")
+    }
+
     private fun fakeResponse(path: String, method: String = "GET"): Any? {
         val route = path.substringAfter("route=", path).substringBefore("&")
         return when {

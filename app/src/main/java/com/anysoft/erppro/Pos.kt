@@ -663,7 +663,7 @@ fun PosScreen() {
             if (item.serialIds.isNotEmpty()) {
                 o.put("serial_ids", JSONArray(item.serialIds))
             }
-            if (item.serials.isNotEmpty()) {
+            if (item.serialIds.isEmpty() && item.serials.isNotEmpty()) {
                 o.put("serials", JSONArray(item.serials))
             }
             putBatchPayload(o, item)
@@ -873,7 +873,7 @@ fun PosScreen() {
                         .put("discount_type", item.discountType)
                         .put("discount_value", item.discountValue)
                     if (item.serialIds.isNotEmpty()) o.put("serial_ids", JSONArray(item.serialIds))
-                    if (item.serials.isNotEmpty()) o.put("serials", JSONArray(item.serials))
+                    if (item.serialIds.isEmpty() && item.serials.isNotEmpty()) o.put("serials", JSONArray(item.serials))
                     putBatchPayload(o, item)
                     itemsJson.put(o)
                 }

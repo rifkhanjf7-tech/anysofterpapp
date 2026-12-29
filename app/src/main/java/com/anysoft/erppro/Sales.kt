@@ -3,6 +3,7 @@
 package com.anysoft.erppro
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -642,6 +643,62 @@ fun OrderDetailScreen(isPurchase: Boolean, orderId: Int, onDeleted: () -> Unit =
                             }
                         }
                     }
+                    if (!isPurchase) {
+                        val returns = o.arr("returns")
+                        if (returns.isNotEmpty()) {
+                            item {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    SectionTitle("Returns / Refunds (${returns.size})")
+                                    Spacer(Modifier.width(8.dp))
+                                    o.s("return_status")?.let { Badge(it, BlueLight, Blue) }
+                                }
+                            }
+                            items(returns.size) { rIdx ->
+                                val r = returns[rIdx]
+                                AppCard {
+                                    Column {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Column(Modifier.weight(1f)) {
+                                                Text(
+                                                    r.s("return_no") ?: "Return",
+                                                    fontWeight = FontWeight.SemiBold, color = Ink
+                                                )
+                                                Text(
+                                                    listOfNotNull(
+                                                        r.s("return_date")?.let { prettyDate(it) },
+                                                        r.s("refund_method")
+                                                    ).joinToString("  •  "),
+                                                    color = Grey, fontSize = 12.sp
+                                                )
+                                                r.arr("items").forEach { ri ->
+                                                    Text(
+                                                        "${qty(ri.d("quantity"))} x ${rs(ri.d("unit_price"))}" +
+                                                            (ri.s("imei_serial")?.let { "  •  S/N: $it" } ?: ""),
+                                                        color = Grey, fontSize = 12.sp
+                                                    )
+                                                }
+                                                r.s("note")?.takeIf { it.isNotBlank() }?.let {
+                                                    Text(it, color = Grey, fontSize = 12.sp)
+                                                }
+                                            }
+                                            Text(
+                                                "-${rs(r.d("refund_amount"))}",
+                                                fontWeight = FontWeight.Bold, color = Red
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            item {
+                                AppCard {
+                                    KeyValue(
+                                        "Total refunded", rs(o.d("returns_total")),
+                                        Red, bold = true
+                                    )
+                                }
+                            }
+                        }
+                    }
                     item { Spacer(Modifier.height(16.dp)) }
                 }
             }
@@ -654,25 +711,80 @@ fun receiptFromSale(o: JSONObject): Receipt = receiptFromInvoiceJson(o)
 @Composable
 fun SaleReturnScreen(sale: JSONObject, onDone: (String) -> Unit, onBack: () -> Unit) {
     val saleId = sale.i("id")
-    // Service lines are not returnable stock lines; custom/extra-charge
-    // lines stay (the API refunds them without restocking).
-    val lineItems = sale.arr("items").filter { it.s("line_type") != "service" }
+    // Web sales_return.php parity (v3.9): Invoice Summary Details,
+    // Select Items & Quantities (sold / prev returned / available,
+    // choose sold serials), Refund Payment Settlement (return date,
+    // channel, bank account, reason, total net refund).
+    // Service/repair lines are not returnable stock lines; custom and
+    // extra-charge lines stay (API refunds them without restocking).
+    val lineItems = sale.arr("items").filter {
+        it.s("line_type") !in listOf("service", "repair")
+    }
     val returnQty = remember {
         androidx.compose.runtime.mutableStateListOf<Double>().apply {
             repeat(lineItems.size) { add(0.0) }
         }
     }
+    // Selected sold-serial keys per line: "id:<id>" or "sn:<serial>".
+    val selectedSerials = remember {
+        androidx.compose.runtime.mutableStateListOf<Set<String>>().apply {
+            repeat(lineItems.size) { add(emptySet()) }
+        }
+    }
     var refundMethod by remember { mutableStateOf("cash") }
+    var banks by remember { mutableStateOf<List<Pair<Int, String>>>(emptyList()) }
+    var bankId by remember { mutableStateOf<Int?>(null) }
+    var returnDate by remember {
+        mutableStateOf(
+            java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+                .format(java.util.Date())
+        )
+    }
     var note by remember { mutableStateOf("") }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
+    LaunchedEffect(Unit) {
+        banks = loadBanks()
+        if (bankId == null) bankId = banks.firstOrNull()?.first
+    }
+
     fun itemId(li: JSONObject): Int =
         li.i("id").takeIf { it > 0 } ?: li.i("invoice_item_id")
 
+    fun soldQty(li: JSONObject): Double =
+        li.d("quantity").takeIf { it > 0 } ?: li.d("qty")
+
+    fun prevReturned(li: JSONObject): Double =
+        if (li.has("prev_returned")) li.d("prev_returned") else 0.0
+
+    fun available(li: JSONObject): Double =
+        if (li.has("available_to_return")) li.d("available_to_return")
+        else (soldQty(li) - prevReturned(li)).coerceAtLeast(0.0)
+
+    fun serialOptions(li: JSONObject): List<JSONObject> {
+        val fromApi = li.arr("sold_serials")
+        if (fromApi.isNotEmpty()) return fromApi
+        // Older API fallback: serial text on the line.
+        val text = li.s("imei_serial") ?: li.s("serial") ?: return emptyList()
+        return text.split(',', '\n').map { it.trim() }.filter { it.isNotEmpty() }
+            .take(available(li).toInt().coerceAtLeast(0))
+            .map { JSONObject().put("id", 0).put("imei_serial", it) }
+    }
+
+    fun serialKey(s: JSONObject): String {
+        val id = s.i("id")
+        return if (id > 0) "id:$id" else "sn:${s.s("imei_serial") ?: s.s("serial") ?: ""}"
+    }
+
     val refundTotal = lineItems.indices.sumOf { idx ->
         returnQty.getOrElse(idx) { 0.0 } * lineItems[idx].d("unit_price")
+    }
+    val channelLabel = when (refundMethod) {
+        "bank" -> "Bank / Card Refund"
+        "credit" -> "Credit Account Adjustment"
+        else -> "Cash Refund"
     }
 
     LazyColumn(
@@ -681,40 +793,71 @@ fun SaleReturnScreen(sale: JSONObject, onDone: (String) -> Unit, onBack: () -> U
     ) {
         item { Spacer(Modifier.height(4.dp)) }
         item {
-            AppCard {
+            GradientHeaderCard {
                 Column {
                     Text(
-                        "Return items - ${sale.s("invoice_no") ?: "#$saleId"}",
-                        fontWeight = FontWeight.Bold, color = Ink, fontSize = 16.sp
+                        "Process Sales Return & Refund Settlement",
+                        fontWeight = FontWeight.ExtraBold, color = Color.White, fontSize = 17.sp
                     )
                     Text(
-                        "Pick how many of each item the customer returns.",
-                        color = Grey, fontSize = 13.sp
+                        "Return items to inventory stock and settle refund for invoice: ${sale.s("invoice_no") ?: "#$saleId"}",
+                        color = Color(0xFFCFE2FC), fontSize = 13.sp
                     )
                 }
             }
         }
+        item { SectionTitle("Invoice Summary Details") }
+        item {
+            AppCard {
+                Column {
+                    KeyValue("Invoice #", sale.s("invoice_no") ?: "#$saleId", Blue, bold = true)
+                    KeyValue(
+                        "Date",
+                        prettyDate(sale.s("created_at") ?: sale.s("invoice_date"))
+                    )
+                    KeyValue(
+                        "Customer",
+                        sale.optJSONObject("customer")?.s("name")
+                            ?: sale.s("customer_name") ?: "Walking Customer"
+                    )
+                    KeyValue("Invoice Total", rs(sale.d("grand_total")), Ink, bold = true)
+                    if (sale.d("returns_total") > 0) {
+                        KeyValue(
+                            "Already refunded", rs(sale.d("returns_total")), Red, bold = true
+                        )
+                    }
+                    sale.s("return_status")?.let {
+                        Spacer(Modifier.height(4.dp))
+                        Badge(it, BlueLight, Blue)
+                    }
+                }
+            }
+        }
+        item { SectionTitle("Select Items & Quantities to Return") }
         if (lineItems.isEmpty()) {
             item { AppCard { EmptyBox("No items on this sale") } }
         } else {
             items(lineItems.size) { idx ->
                 val li = lineItems[idx]
-                val soldQty = li.d("quantity").takeIf { it > 0 } ?: li.d("qty")
+                val sold = soldQty(li)
+                val prev = prevReturned(li)
+                val avail = available(li)
+                val serials = serialOptions(li)
+                val chosen = selectedSerials.getOrElse(idx) { emptySet() }
                 AppCard {
                     Column {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
+                                val variant = li.s("variant_name")
+                                    ?.takeIf { it.isNotBlank() && it != "Default" }
                                 Text(
-                                    li.s("product_name") ?: "-",
+                                    (li.s("product_name") ?: "-") +
+                                        (variant?.let { " ($it)" } ?: ""),
                                     fontWeight = FontWeight.SemiBold, color = Ink
                                 )
-                                val meta = listOfNotNull(li.s("variant_name"), li.s("sku")?.let { "SKU $it" })
-                                    .joinToString("  •  ")
-                                if (meta.isNotBlank()) Text(meta, color = Grey, fontSize = 12.sp)
-                                Text(
-                                    "Sold ${qty(soldQty)} x ${rs(li.d("unit_price"))}",
-                                    color = Grey, fontSize = 13.sp
-                                )
+                                li.s("sku")?.let {
+                                    Text("SKU $it", color = Grey, fontSize = 12.sp)
+                                }
                                 if (itemId(li) <= 0) {
                                     Text(
                                         "Item id missing from server - return may fail.",
@@ -722,32 +865,161 @@ fun SaleReturnScreen(sale: JSONObject, onDone: (String) -> Unit, onBack: () -> U
                                     )
                                 }
                             }
-                            Text(
-                                rs(returnQty.getOrElse(idx) { 0.0 } * li.d("unit_price")),
-                                fontWeight = FontWeight.Bold, color = Blue
-                            )
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text(
+                                    rs(returnQty.getOrElse(idx) { 0.0 } * li.d("unit_price")),
+                                    fontWeight = FontWeight.Bold, color = Red
+                                )
+                                Text("Refund Total", color = Grey, fontSize = 11.sp)
+                            }
                         }
                         Spacer(Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Badge("Sold Qty ${qty(sold)}", GreyLight, Grey)
+                            Badge("Prev Returned ${qty(prev)}", AmberLight, Amber)
+                            if (avail > 0) {
+                                Badge("${qty(avail)} Available", GreenLight, Green)
+                            } else {
+                                Badge("Fully Returned", GreyLight, Grey)
+                            }
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        KeyValue("Unit Rate", rs(li.d("unit_price")))
+                        if (serials.isNotEmpty()) {
+                            Spacer(Modifier.height(4.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    "Choose Sold Serial(s) Being Returned:",
+                                    color = Green, fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Badge(
+                                    "${chosen.size} / ${serials.size} selected",
+                                    GreyLight, Grey
+                                )
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            serials.chunked(2).forEach { rowSerials ->
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.padding(bottom = 6.dp)
+                                ) {
+                                    rowSerials.forEach { s ->
+                                        val key = serialKey(s)
+                                        val isSel = key in chosen
+                                        Box(
+                                            Modifier
+                                                .weight(1f)
+                                                .background(
+                                                    if (isSel) Green else GreenLight,
+                                                    androidx.compose.foundation.shape.RoundedCornerShape(10.dp)
+                                                )
+                                                .clickable(enabled = avail > 0) {
+                                                    val next = if (isSel) chosen - key else chosen + key
+                                                    selectedSerials[idx] = next
+                                                    // Web: checking serials sets return qty.
+                                                    returnQty[idx] = next.size.toDouble()
+                                                        .coerceAtMost(avail)
+                                                }
+                                                .padding(vertical = 8.dp, horizontal = 8.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                (if (isSel) "✓ " else "") +
+                                                    (s.s("imei_serial") ?: s.s("serial") ?: "-"),
+                                                color = if (isSel) Color.White else Green,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                    if (rowSerials.size == 1) Spacer(Modifier.weight(1f))
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(4.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("Return qty", color = Grey, fontSize = 13.sp)
+                            Text("Return Qty", color = Grey, fontSize = 13.sp)
                             Spacer(Modifier.width(12.dp))
-                            QtyStepper(
-                                returnQty.getOrElse(idx) { 0.0 },
-                                { q -> returnQty[idx] = q.coerceIn(0.0, soldQty) },
-                                min = 0.0, max = soldQty
-                            )
+                            if (avail > 0) {
+                                QtyStepper(
+                                    returnQty.getOrElse(idx) { 0.0 },
+                                    { q ->
+                                        val capped = q.coerceIn(0.0, avail)
+                                        returnQty[idx] = capped
+                                        // Web: qty input auto-checks first serials.
+                                        if (serials.isNotEmpty()) {
+                                            selectedSerials[idx] = serials
+                                                .take(capped.toInt())
+                                                .map { serialKey(it) }.toSet()
+                                        }
+                                    },
+                                    min = 0.0, max = avail
+                                )
+                            } else {
+                                Text(
+                                    "0 (Fully Returned)", color = Grey,
+                                    fontSize = 13.sp, fontWeight = FontWeight.Bold
+                                )
+                            }
                         }
                     }
                 }
             }
         }
+        item { SectionTitle("Refund Payment Settlement") }
         item {
             AppCard {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Refund method", fontWeight = FontWeight.Bold, color = Ink)
-                    ChoiceChips(listOf("cash", "bank", "credit"), refundMethod) { refundMethod = it }
-                    FormField("Note", note, { note = it })
-                    KeyValue("Refund total", rs(refundTotal), Blue, bold = true)
+                    DateField("Return Date", returnDate, { returnDate = it })
+                    Text(
+                        "Refund Settlement Channel",
+                        fontWeight = FontWeight.Bold, color = Ink
+                    )
+                    listOf(
+                        "cash" to "Cash Refund (From Counter Cash Box)",
+                        "bank" to "Bank / Card Refund",
+                        "credit" to "Credit Account Adjustment (Reduce Debt)"
+                    ).forEach { (value, label) ->
+                        val isSel = refundMethod == value
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .background(
+                                    if (isSel) Blue else GreyLight,
+                                    androidx.compose.foundation.shape.RoundedCornerShape(12.dp)
+                                )
+                                .clickable { refundMethod = value }
+                                .padding(vertical = 12.dp, horizontal = 12.dp)
+                        ) {
+                            Text(
+                                (if (isSel) "✓ " else "") + label,
+                                color = if (isSel) Color.White else Ink,
+                                fontWeight = FontWeight.SemiBold, fontSize = 14.sp
+                            )
+                        }
+                    }
+                    if (refundMethod == "bank") {
+                        if (banks.isNotEmpty()) {
+                            IdDropdown(
+                                "Select Refund Bank Account", banks, bankId,
+                                { bankId = it }, allowNone = false
+                            )
+                        } else {
+                            Text(
+                                "No bank accounts found - refund will use Bank Accounts ledger.",
+                                color = Grey, fontSize = 12.sp
+                            )
+                        }
+                    }
+                    FormField(
+                        "Reason / Audit Notes", note, { note = it },
+                        placeholder = "e.g. Customer returned 1 unit due to size mismatch"
+                    )
+                    KeyValue("Total Net Refund", rs(refundTotal), Red, bold = true)
                 }
             }
         }
@@ -756,28 +1028,44 @@ fun SaleReturnScreen(sale: JSONObject, onDone: (String) -> Unit, onBack: () -> U
         }
         item {
             PrimaryButton(
-                "Process Return  •  ${rs(refundTotal)}",
+                "COMPLETE SALES RETURN  •  ${rs(refundTotal)}",
                 onClick = {
                     val itemsJson = org.json.JSONArray()
                     var missingId = false
                     lineItems.indices.forEach { idx ->
                         val q = returnQty.getOrElse(idx) { 0.0 }
                         if (q > 0) {
-                            val id = itemId(lineItems[idx])
+                            val li = lineItems[idx]
+                            val id = itemId(li)
                             if (id <= 0) missingId = true
-                            itemsJson.put(
-                                JSONObject()
-                                    .put("invoice_item_id", id)
-                                    .put("qty", q)
-                            )
+                            val entry = JSONObject()
+                                .put("invoice_item_id", id)
+                                .put("qty", q)
+                            val chosen = selectedSerials.getOrElse(idx) { emptySet() }
+                            val serials = serialOptions(li)
+                                .filter { serialKey(it) in chosen }
+                            val ids = serials.map { it.i("id") }.filter { it > 0 }
+                            val texts = serials.filter { it.i("id") <= 0 }
+                                .mapNotNull { it.s("imei_serial") ?: it.s("serial") }
+                            if (ids.isNotEmpty()) {
+                                entry.put("serial_ids", org.json.JSONArray(ids))
+                            }
+                            if (texts.isNotEmpty()) {
+                                entry.put("serials", org.json.JSONArray(texts))
+                            }
+                            itemsJson.put(entry)
                         }
                     }
                     if (itemsJson.length() == 0) {
-                        error = "Select at least one item to return."
+                        error = "Please specify at least 1 return quantity greater than zero within allowed available returnable stock."
                         return@PrimaryButton
                     }
                     if (missingId) {
                         error = "Server did not send item ids for this sale, so the return cannot be processed from the app yet."
+                        return@PrimaryButton
+                    }
+                    if (refundMethod == "bank" && banks.isNotEmpty() && bankId == null) {
+                        error = "Select a refund bank account."
                         return@PrimaryButton
                     }
                     saving = true
@@ -787,9 +1075,17 @@ fun SaleReturnScreen(sale: JSONObject, onDone: (String) -> Unit, onBack: () -> U
                             val body = JSONObject()
                                 .put("items", itemsJson)
                                 .put("refund_method", refundMethod)
+                                .put("return_date", returnDate)
+                            if (refundMethod == "bank" && bankId != null) {
+                                body.put("bank_account_id", bankId)
+                            }
                             if (note.isNotBlank()) body.put("note", note.trim())
-                            Api.postRoute("sales/$saleId/return", body)
-                            onDone("Return processed. Refund ${rs(refundTotal)} via $refundMethod.")
+                            val res = Api.postRoute("sales/$saleId/return", body)
+                            val returnNo = (res as? JSONObject)?.s("return_no")
+                            onDone(
+                                "Sales Return ${returnNo ?: ""} processed successfully! " +
+                                    "Refund of ${rs(refundTotal)} ($channelLabel) logged and inventory restocked."
+                            )
                         } catch (e: Exception) {
                             error = e.message ?: "Return failed."
                         } finally {
@@ -805,7 +1101,7 @@ fun SaleReturnScreen(sale: JSONObject, onDone: (String) -> Unit, onBack: () -> U
                 onClick = onBack,
                 enabled = !saving,
                 modifier = Modifier.fillMaxWidth()
-            ) { Text("Back to sale", fontWeight = FontWeight.Bold) }
+            ) { Text("Back to Sales Ledger", fontWeight = FontWeight.Bold) }
         }
         item { Spacer(Modifier.height(16.dp)) }
     }
