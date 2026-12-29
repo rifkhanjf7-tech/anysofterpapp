@@ -126,7 +126,7 @@ fun ReceiptPreviewCard(
         ) {
             val baseSize = when (paper) {
                 "58mm" -> 13.sp
-                "A4" -> 7.5.sp
+                "A4" -> 7.sp
                 else -> 10.sp
             }
             for (line in Printer.receiptLines(shown, widthOverride = chars)) {
