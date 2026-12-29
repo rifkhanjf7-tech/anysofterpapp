@@ -1301,6 +1301,21 @@ class ScreenshotTest {
         capture("67-sms-button")
     }
 
+    @Test
+    fun quotationDetailHeaderNoWrap() {
+        composeRule.setContent {
+            Shell("Quotation", "sales", back = true) {
+                QuotationDetailScreen(
+                    quotationId = 1, onEdit = {}, onDeleted = {}
+                )
+            }
+        }
+        waitText("QT-202612-0001")
+        waitText("118,500")
+        waitText("Convert to Sale")
+        capture("68-quotation-detail")
+    }
+
     private fun fakeResponse(path: String, method: String = "GET"): Any? {
         val route = path.substringAfter("route=", path).substringBefore("&")
         return when {
@@ -1414,6 +1429,24 @@ class ScreenshotTest {
                             .put("stock", 1)
                     )
                 )
+            route.startsWith("quotations/") -> JSONObject()
+                .put("id", 1).put("quotation_no", "QT-202612-0001")
+                .put("customer_name", "Walk-in Customer")
+                .put("status", "draft")
+                .put("created_at", "2026-12-30 04:00:00")
+                .put("subtotal", 118500.0).put("discount", 0.0)
+                .put("tax_amount", 0.0).put("grand_total", 118500.0)
+                .put("total", 118500.0)
+                .put(
+                    "items", JSONArray().put(
+                        JSONObject().put("id", 1).put("variant_id", 1)
+                            .put("product_name", "Sample Phone")
+                            .put("variant_name", "Default").put("sku", "SAMPLE")
+                            .put("quantity", 1).put("qty", 1)
+                            .put("unit_price", 118500.0).put("discount", 0.0)
+                            .put("total_price", 118500.0)
+                    )
+                )
             route == "pos/repair-jobs" && method == "GET" -> JSONObject().put(
                 "jobs", JSONArray()
                     .put(
@@ -1460,7 +1493,7 @@ class ScreenshotTest {
                                 "problem_description",
                                 "Charging port loose, not charging"
                             )
-                            .put("status", "received")
+                            .put("status", "delivered")
                             .put("estimated_cost", 4500.0)
                             .put("advance_paid", 0.0)
                             .put("total", 4500.0).put("balance", 4500.0)

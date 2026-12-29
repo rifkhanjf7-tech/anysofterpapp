@@ -89,11 +89,18 @@ fun repairStatusLabel(status: String?): String = when (
     else -> status.replace('_', ' ').replaceFirstChar { it.uppercase() }
 }
 
-/** Open jobs shown in POS Services (received / in progress / ready). */
+/**
+ * Jobs shown in POS Services: received / in progress / ready, plus
+ * delivered-but-not-billed (web marks delivered at handover, often
+ * before POS billing — hiding those made the list look empty while
+ * jobs existed in repair_tickets). Server excludes already-billed.
+ */
 fun isOpenRepairJob(job: JSONObject): Boolean {
     val status = job.s("status")?.trim()?.lowercase()
         ?.replace('-', '_')?.replace(' ', '_')
-    return status == null || status in listOf("", "received", "in_progress", "ready")
+    return status == null || status in listOf(
+        "", "received", "in_progress", "ready", "delivered", "completed"
+    )
 }
 
 /** Cart line for a repair job: qty 1, unit price = balance to collect. */
@@ -213,6 +220,7 @@ fun RepairJobCard(
                 val status = repairStatusLabel(job.s("status"))
                 val (bg, fg) = when (status) {
                     "Ready" -> GreenLight to Green
+                    "Delivered" -> AmberLight to Amber
                     "In Progress" -> AmberLight to Amber
                     else -> BlueLight to Blue
                 }
@@ -320,6 +328,10 @@ fun QuickCreateRepairContent(
     var problem by remember { mutableStateOf("") }
     var cost by remember { mutableStateOf("") }
     var advance by remember { mutableStateOf("") }
+    var expectedDate by remember { mutableStateOf("") }
+    var staff by remember { mutableStateOf("") }
+    var status by remember { mutableStateOf("ready") }
+    var notes by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -361,6 +373,10 @@ fun QuickCreateRepairContent(
                             .put("problem_description", problem.trim())
                             .put("cost", parseAmount(cost))
                             .put("advance_paid", parseAmount(advance))
+                            .put("expected_delivery_date", expectedDate.trim())
+                            .put("staff", staff.trim())
+                            .put("status", status)
+                            .put("notes", notes.trim())
                         val resp = Api.postRoute("pos/repair-jobs", body)
                         val job = objOf(resp, "job", "repair_job", "ticket")
                         if (repairJobId(job) <= 0) {
@@ -469,6 +485,43 @@ fun QuickCreateRepairContent(
                 )
             }
         }
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Box(Modifier.weight(1f)) {
+                FormField(
+                    "Expected delivery (YYYY-MM-DD)", expectedDate,
+                    { expectedDate = it },
+                    modifier = Modifier.testTag("repair-expected-date")
+                )
+            }
+            Box(Modifier.weight(1f)) {
+                FormField(
+                    "Staff / technician", staff, { staff = it },
+                    modifier = Modifier.testTag("repair-staff")
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Text("Status", fontWeight = FontWeight.SemiBold, color = Ink, fontSize = 14.sp)
+        Spacer(Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(
+                "received" to "Received",
+                "in_progress" to "In Progress",
+                "ready" to "Ready"
+            ).forEach { (value, label) ->
+                androidx.compose.material3.FilterChip(
+                    selected = status == value,
+                    onClick = { status = value },
+                    label = { Text(label, maxLines = 1, softWrap = false) }
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        FormField(
+            "Notes (optional)", notes, { notes = it },
+            modifier = Modifier.testTag("repair-notes")
+        )
         if (parseAmount(cost) > 0) {
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {

@@ -275,21 +275,27 @@ fun QuotationDetailScreen(
                                 Column(Modifier.weight(1f)) {
                                     Text(
                                         "QUOTATION", color = Color(0xFFCFE2FC),
-                                        fontSize = 11.sp, fontWeight = FontWeight.Bold
+                                        fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                                        maxLines = 1, softWrap = false
                                     )
                                     Text(
                                         quoteNo(q),
-                                        fontWeight = FontWeight.ExtraBold, fontSize = 20.sp, color = Color.White
+                                        fontWeight = FontWeight.ExtraBold, fontSize = 17.sp,
+                                        color = Color.White, maxLines = 1, softWrap = false,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                                     )
                                     Text(
                                         prettyDateTime(q.s("created_at")),
-                                        color = Color(0xFFCFE2FC), fontSize = 13.sp
+                                        color = Color(0xFFCFE2FC), fontSize = 13.sp,
+                                        maxLines = 1, softWrap = false
                                     )
                                 }
+                                Spacer(Modifier.width(12.dp))
                                 Column(horizontalAlignment = Alignment.End) {
                                     Text(
                                         rs(quoteTotal(q)),
-                                        fontWeight = FontWeight.ExtraBold, fontSize = 19.sp, color = Color.White
+                                        fontWeight = FontWeight.ExtraBold, fontSize = 17.sp,
+                                        color = Color.White, maxLines = 1, softWrap = false
                                     )
                                     Spacer(Modifier.height(4.dp))
                                     StatusBadge(q.s("status") ?: "draft")
