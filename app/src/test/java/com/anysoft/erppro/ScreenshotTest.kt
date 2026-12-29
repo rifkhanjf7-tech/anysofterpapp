@@ -1235,7 +1235,7 @@ class ScreenshotTest {
         waitText("6963289566893")
         capture("62-sale-return-web")
         // Choosing the serial sets return qty 1 (web behaviour).
-        composeRule.onNodeWithText("6963289566893").performScrollTo().performClick()
+        composeRule.onNodeWithTag("return-serial-id:91").performScrollTo().performClick()
         waitText("1 / 1 selected")
         composeRule.onNodeWithText("Refund Payment Settlement").performScrollTo()
         waitText("COMPLETE SALES RETURN")

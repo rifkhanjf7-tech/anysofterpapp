@@ -2,6 +2,8 @@
 
 package com.anysoft.erppro
 
+import androidx.compose.ui.platform.testTag
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -922,6 +924,7 @@ fun SaleReturnScreen(sale: JSONObject, onDone: (String) -> Unit, onBack: () -> U
                                         val isSel = key in chosen
                                         Box(
                                             Modifier
+                                                .testTag("return-serial-$key")
                                                 .weight(1f)
                                                 .background(
                                                     if (isSel) Green else GreenLight,

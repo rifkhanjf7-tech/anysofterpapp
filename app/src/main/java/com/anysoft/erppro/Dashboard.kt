@@ -598,25 +598,39 @@ fun ChangePasswordDialog(onDismiss: () -> Unit) {
         title = { Text("Change Password", fontWeight = FontWeight.ExtraBold, color = Navy) },
         text = {
             Column {
-                @Composable
-                fun pwField(
-                    label: String, value: String, onChange: (String) -> Unit
-                ) {
-                    OutlinedTextField(
-                        value = value,
-                        onValueChange = { onChange(it); error = null },
-                        modifier = Modifier.fillMaxWidth(),
-                        label = { Text(label) },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                        shape = RoundedCornerShape(12.dp)
-                    )
-                    Spacer(Modifier.height(10.dp))
-                }
-                pwField("Current password", current) { current = it }
-                pwField("New password (min 6 characters)", newPw) { newPw = it }
-                pwField("Confirm new password", confirm) { confirm = it }
+                OutlinedTextField(
+                    value = current,
+                    onValueChange = { current = it; error = null },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Current password") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    shape = RoundedCornerShape(12.dp)
+                )
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = newPw,
+                    onValueChange = { newPw = it; error = null },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("New password (min 6 characters)") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    shape = RoundedCornerShape(12.dp)
+                )
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = confirm,
+                    onValueChange = { confirm = it; error = null },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Confirm new password") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    shape = RoundedCornerShape(12.dp)
+                )
+                Spacer(Modifier.height(10.dp))
                 if (error != null) {
                     Text(error!!, color = Red, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 }
