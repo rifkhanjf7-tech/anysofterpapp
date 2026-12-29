@@ -263,87 +263,127 @@ private fun drawCover(canvas: Canvas, bmp: Bitmap, dst: RectF, radius: Float = 0
 }
 
 
-/** WhatsApp share card templates the user picks before sharing (v2.8). */
-enum class ShareTemplate(val label: String) {
-    PremiumBlue("Premium Blue"),
-    CleanWhite("Clean White"),
-    DarkLuxury("Dark Luxury"),
-    GreenOffer("Green Offer")
+/**
+ * WhatsApp share templates v3.9: 20+ genuinely different layouts
+ * (photo shape/position, header, price badge, variant style, feature
+ * style, footer all vary), each with multiple colour variants and
+ * editable card details. Rendered on demand; thumbnails render at
+ * 1/3 scale.
+ */
+enum class ShareLayout { Classic, PhotoFirst, SplitLeft, SplitRight, CirclePhoto, ArchPhoto, Polaroid, Minimal, BoldType, Magazine }
+enum class ShareHeader { Standard, Centered, TopBar, Minimal }
+enum class SharePriceStyle { Pill, CircleBadge, Ribbon, BigText, Tag }
+enum class ShareVariantStyle { Rows, Chips, Table, List }
+enum class ShareFeatureStyle { IconRow, Checklist, Strip, None }
+enum class ShareFooterStyle { OrderBar, Centered, SplitBar }
+
+enum class ShareTemplate(
+    val label: String,
+    val layout: ShareLayout,
+    val header: ShareHeader,
+    val priceStyle: SharePriceStyle,
+    val variantStyle: ShareVariantStyle,
+    val featureStyle: ShareFeatureStyle,
+    val footerStyle: ShareFooterStyle,
+    val defaultColour: Int
+) {
+    PremiumBlue("Premium Blue", ShareLayout.Classic, ShareHeader.Standard, SharePriceStyle.Pill, ShareVariantStyle.Rows, ShareFeatureStyle.IconRow, ShareFooterStyle.OrderBar, 0),
+    CleanWhite("Clean White", ShareLayout.Classic, ShareHeader.Minimal, SharePriceStyle.BigText, ShareVariantStyle.Table, ShareFeatureStyle.Strip, ShareFooterStyle.Centered, 8),
+    DarkLuxury("Dark Luxury", ShareLayout.ArchPhoto, ShareHeader.Centered, SharePriceStyle.CircleBadge, ShareVariantStyle.List, ShareFeatureStyle.None, ShareFooterStyle.Centered, 7),
+    GreenOffer("Green Offer", ShareLayout.PhotoFirst, ShareHeader.TopBar, SharePriceStyle.Ribbon, ShareVariantStyle.Chips, ShareFeatureStyle.Strip, ShareFooterStyle.OrderBar, 1),
+    SplitShowcase("Split Showcase", ShareLayout.SplitLeft, ShareHeader.Standard, SharePriceStyle.Tag, ShareVariantStyle.Rows, ShareFeatureStyle.Checklist, ShareFooterStyle.SplitBar, 3),
+    SplitMirror("Split Mirror", ShareLayout.SplitRight, ShareHeader.Minimal, SharePriceStyle.Pill, ShareVariantStyle.Chips, ShareFeatureStyle.IconRow, ShareFooterStyle.OrderBar, 5),
+    CircleSpotlight("Circle Spotlight", ShareLayout.CirclePhoto, ShareHeader.Centered, SharePriceStyle.CircleBadge, ShareVariantStyle.Chips, ShareFeatureStyle.IconRow, ShareFooterStyle.Centered, 6),
+    PolaroidPost("Polaroid Post", ShareLayout.Polaroid, ShareHeader.Minimal, SharePriceStyle.Tag, ShareVariantStyle.List, ShareFeatureStyle.None, ShareFooterStyle.Centered, 4),
+    MinimalMono("Minimal Mono", ShareLayout.Minimal, ShareHeader.Minimal, SharePriceStyle.BigText, ShareVariantStyle.Table, ShareFeatureStyle.None, ShareFooterStyle.SplitBar, 7),
+    BoldPoster("Bold Poster", ShareLayout.BoldType, ShareHeader.TopBar, SharePriceStyle.Ribbon, ShareVariantStyle.Rows, ShareFeatureStyle.Strip, ShareFooterStyle.OrderBar, 2),
+    MagazineCover("Magazine Cover", ShareLayout.Magazine, ShareHeader.Centered, SharePriceStyle.Tag, ShareVariantStyle.List, ShareFeatureStyle.Checklist, ShareFooterStyle.Centered, 6),
+    ArchBoutique("Arch Boutique", ShareLayout.ArchPhoto, ShareHeader.Standard, SharePriceStyle.Pill, ShareVariantStyle.Rows, ShareFeatureStyle.IconRow, ShareFooterStyle.OrderBar, 6),
+    FullBleedSale("Full-Bleed Sale", ShareLayout.PhotoFirst, ShareHeader.Minimal, SharePriceStyle.CircleBadge, ShareVariantStyle.Rows, ShareFeatureStyle.IconRow, ShareFooterStyle.SplitBar, 2),
+    CatalogueGrid("Catalogue", ShareLayout.Classic, ShareHeader.TopBar, SharePriceStyle.BigText, ShareVariantStyle.Table, ShareFeatureStyle.Checklist, ShareFooterStyle.SplitBar, 5),
+    OfferRibbon("Offer Ribbon", ShareLayout.Classic, ShareHeader.Standard, SharePriceStyle.Ribbon, ShareVariantStyle.Chips, ShareFeatureStyle.Strip, ShareFooterStyle.OrderBar, 4),
+    PriceTag("Price Tag", ShareLayout.SplitLeft, ShareHeader.Centered, SharePriceStyle.Tag, ShareVariantStyle.Table, ShareFeatureStyle.None, ShareFooterStyle.Centered, 1),
+    ElegantList("Elegant List", ShareLayout.Minimal, ShareHeader.Centered, SharePriceStyle.Pill, ShareVariantStyle.List, ShareFeatureStyle.Checklist, ShareFooterStyle.Centered, 3),
+    NeonNight("Neon Night", ShareLayout.BoldType, ShareHeader.Minimal, SharePriceStyle.CircleBadge, ShareVariantStyle.Chips, ShareFeatureStyle.IconRow, ShareFooterStyle.OrderBar, 3),
+    FreshMarket("Fresh Market", ShareLayout.CirclePhoto, ShareHeader.Standard, SharePriceStyle.Ribbon, ShareVariantStyle.Rows, ShareFeatureStyle.Checklist, ShareFooterStyle.SplitBar, 1),
+    RoyalFrame("Royal Frame", ShareLayout.Polaroid, ShareHeader.Centered, SharePriceStyle.Pill, ShareVariantStyle.Rows, ShareFeatureStyle.IconRow, ShareFooterStyle.OrderBar, 7),
+    SkyCatalogue("Sky Catalogue", ShareLayout.SplitRight, ShareHeader.TopBar, SharePriceStyle.BigText, ShareVariantStyle.Rows, ShareFeatureStyle.Strip, ShareFooterStyle.Centered, 8),
+    SunsetPromo("Sunset Promo", ShareLayout.PhotoFirst, ShareHeader.Centered, SharePriceStyle.Tag, ShareVariantStyle.List, ShareFeatureStyle.IconRow, ShareFooterStyle.OrderBar, 4)
 }
 
-private data class SharePalette(
-    val bgTop: Int, val bgBottom: Int, val accent: Int, val accentDark: Int,
-    val title: Int, val sub: Int, val muted: Int, val badgeText: Int,
-    val placeholderBg: Int, val photoStroke: Int,
-    val pricePillBg: Int, val priceText: Int,
-    val featureText: Int, val variantRowBg: Int, val variantRowStroke: Int,
-    val variantName: Int, val variantPillBg: Int, val variantPrice: Int,
-    val barBg: Int, val barAccent: Int, val barText: Int,
-    val shopBg: Int, val shopText: Int, val footer: Int
+/** Colour variants available under every template. */
+data class ShareColour(val label: String, val dark: Int, val mid: Int, val accent: Int, val light: Boolean = false)
+
+val shareColours: List<ShareColour> = run {
+    fun rgb(r: Int, g: Int, b: Int) = android.graphics.Color.rgb(r, g, b)
+    listOf(
+        ShareColour("Navy Gold", rgb(4, 24, 74), rgb(8, 62, 160), rgb(245, 180, 60)),
+        ShareColour("Emerald", rgb(5, 52, 32), rgb(13, 122, 62), rgb(255, 210, 63)),
+        ShareColour("Crimson", rgb(80, 6, 20), rgb(180, 18, 44), rgb(255, 205, 84)),
+        ShareColour("Violet", rgb(38, 10, 84), rgb(104, 44, 196), rgb(255, 190, 80)),
+        ShareColour("Sunset", rgb(92, 32, 4), rgb(224, 100, 20), rgb(255, 226, 130)),
+        ShareColour("Teal", rgb(4, 52, 60), rgb(8, 128, 140), rgb(140, 240, 220)),
+        ShareColour("Rose", rgb(84, 10, 44), rgb(190, 36, 104), rgb(255, 205, 220)),
+        ShareColour("Black Gold", rgb(8, 8, 14), rgb(34, 34, 48), rgb(245, 180, 60)),
+        ShareColour("White Blue", rgb(255, 255, 255), rgb(232, 241, 255), rgb(11, 99, 229), light = true),
+        ShareColour("White Green", rgb(255, 255, 255), rgb(232, 250, 238), rgb(13, 140, 70), light = true)
+    )
+}
+
+/** Editable card details; null/blank = product/store data. */
+data class ShareEdits(
+    val title: String = "",
+    val priceText: String = "",
+    val badgeText: String = "",
+    val features: String = "",
+    val phone: String = "",
+    val website: String = "",
+    val slogan: String = ""
 )
 
-private fun sharePalette(t: ShareTemplate): SharePalette {
-    fun rgb(r: Int, g: Int, b: Int) = android.graphics.Color.rgb(r, g, b)
-    val gold = rgb(245, 180, 60); val goldDark = rgb(190, 124, 12)
-    val ink = rgb(16, 28, 52); val white = android.graphics.Color.WHITE
-    return when (t) {
-        ShareTemplate.PremiumBlue -> SharePalette(
-            rgb(4, 24, 74), rgb(8, 62, 160), gold, goldDark, white, gold, rgb(190, 215, 255), white,
-            android.graphics.Color.argb(46, 255, 255, 255), android.graphics.Color.argb(160, 245, 180, 60),
-            rgb(6, 32, 92), gold, white, white, 0, ink, rgb(4, 24, 74), gold,
-            rgb(8, 52, 140), gold, white, gold, ink, rgb(190, 215, 255)
-        )
-        ShareTemplate.CleanWhite -> SharePalette(
-            white, rgb(232, 241, 255), rgb(11, 99, 229), rgb(8, 74, 173), ink, rgb(11, 99, 229),
-            rgb(90, 110, 140), ink, rgb(227, 238, 253), rgb(170, 200, 245),
-            rgb(11, 99, 229), white, ink, white, rgb(205, 222, 248), ink, rgb(11, 99, 229), white,
-            rgb(8, 52, 140), gold, white, gold, ink, rgb(90, 110, 140)
-        )
-        ShareTemplate.DarkLuxury -> SharePalette(
-            rgb(8, 8, 14), rgb(30, 30, 42), gold, goldDark, white, gold, rgb(200, 200, 215), white,
-            android.graphics.Color.argb(46, 255, 255, 255), android.graphics.Color.argb(170, 245, 180, 60),
-            rgb(10, 10, 16), gold, white, rgb(35, 35, 47), rgb(70, 70, 90), white, gold, ink,
-            rgb(18, 18, 28), gold, white, gold, ink, rgb(190, 190, 205)
-        )
-        ShareTemplate.GreenOffer -> SharePalette(
-            rgb(5, 52, 32), rgb(13, 122, 62), rgb(255, 210, 63), rgb(190, 140, 0), white, rgb(255, 210, 63),
-            rgb(190, 240, 210), white, android.graphics.Color.argb(46, 255, 255, 255),
-            android.graphics.Color.argb(170, 255, 210, 63), rgb(255, 210, 63), rgb(5, 52, 32),
-            white, white, 0, ink, rgb(13, 122, 62), white,
-            rgb(4, 42, 26), rgb(255, 210, 63), white, rgb(255, 210, 63), ink, rgb(190, 240, 210)
-        )
-    }
+private data class SharePalette(
+    val bgTop: Int, val bgBottom: Int, val accent: Int,
+    val title: Int, val sub: Int, val muted: Int,
+    val panel: Int, val panelText: Int, val light: Boolean
+)
+
+private fun sharePalette(colour: ShareColour): SharePalette {
+    val white = android.graphics.Color.WHITE
+    val ink = android.graphics.Color.rgb(16, 28, 52)
+    return if (colour.light) SharePalette(
+        colour.dark, colour.mid, colour.accent, ink, colour.accent,
+        android.graphics.Color.rgb(90, 110, 140), white, ink, true
+    ) else SharePalette(
+        colour.dark, colour.mid, colour.accent, white, colour.accent,
+        android.graphics.Color.argb(220, 255, 255, 255),
+        android.graphics.Color.argb(46, 255, 255, 255), white, false
+    )
 }
 
-/**
- * WhatsApp product share template (v2.7 neat layout): navy + gold poster
- * with safe padding on every edge. Height is computed from the exact same
- * layout constants used to draw, so nothing can clip at the top (store
- * name / slogan) or bottom (last variant row / order bar), for 1 variant
- * or many. Product and variant photos are contained, never cropped.
- */
 fun renderProductShareCard(
     p: JSONObject,
     mainPhoto: Bitmap?,
     variantPhotos: List<Bitmap?>,
     logo: Bitmap?,
-    template: ShareTemplate = ShareTemplate.PremiumBlue
+    template: ShareTemplate = ShareTemplate.PremiumBlue,
+    colourIndex: Int = template.defaultColour,
+    edits: ShareEdits = ShareEdits(),
+    scale: Float = 1f
 ): Bitmap {
-    val pal = sharePalette(template)
+    val colour = shareColours[colourIndex.coerceIn(0, shareColours.lastIndex)]
+    val pal = sharePalette(colour)
     val width = 1080
-    val pad = 64f                       // safe padding, all edges
+    val pad = 64f
     val contentW = width - pad * 2
     val variants = p.arr("variants").take(4)
-    val ink = android.graphics.Color.rgb(16, 28, 52)
     val white = android.graphics.Color.WHITE
+    val ink = android.graphics.Color.rgb(16, 28, 52)
 
     fun paint(size: Float, color: Int, bold: Boolean = false, italic: Boolean = false) =
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             textSize = size; this.color = color
-            typeface = Typeface.create(
-                Typeface.DEFAULT,
-                when { bold && italic -> Typeface.BOLD_ITALIC; bold -> Typeface.BOLD; italic -> Typeface.ITALIC; else -> Typeface.NORMAL }
-            )
+            typeface = Typeface.create(Typeface.DEFAULT,
+                when { bold && italic -> Typeface.BOLD_ITALIC; bold -> Typeface.BOLD; italic -> Typeface.ITALIC; else -> Typeface.NORMAL })
         }
     fun fill(color: Int) = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
     fun stroke(color: Int, w: Float) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -370,8 +410,8 @@ fun renderProductShareCard(
         while (t.isNotEmpty() && pt.measureText("$t…") > maxW) t = t.dropLast(1)
         return "$t…"
     }
-    fun centred(canvas: Canvas, text: String, y: Float, pt: Paint) {
-        canvas.drawText(text, (width - pt.measureText(text)) / 2f, y, pt)
+    fun centred(canvas: Canvas, text: String, y: Float, pt: Paint, cx: Float = width / 2f) {
+        canvas.drawText(text, cx - pt.measureText(text) / 2f, y, pt)
     }
     fun drawContain(canvas: Canvas, bmp: Bitmap, dst: RectF, radius: Float) {
         canvas.save()
@@ -382,212 +422,491 @@ fun renderProductShareCard(
         canvas.drawRect(dst, fill(white))
         val inset = 14f
         val box = RectF(dst.left + inset, dst.top + inset, dst.right - inset, dst.bottom - inset)
-        val scale = minOf(box.width() / bmp.width, box.height() / bmp.height)
-        val w = bmp.width * scale; val h = bmp.height * scale
-        val left = box.centerX() - w / 2f; val top = box.centerY() - h / 2f
-        canvas.drawBitmap(bmp, null, RectF(left, top, left + w, top + h),
+        val sc = minOf(box.width() / bmp.width, box.height() / bmp.height)
+        val w = bmp.width * sc; val h = bmp.height * sc
+        canvas.drawBitmap(bmp, null,
+            RectF(box.centerX() - w / 2f, box.centerY() - h / 2f, box.centerX() + w / 2f, box.centerY() + h / 2f),
             Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
         canvas.restore()
     }
-
-    // ---- Layout constants (single source for height + drawing) ----
-    val sloganRaw = p.optJSONObject("store")?.s("site_tagline")?.takeIf { it.isNotBlank() }
-        ?: Prefs.user()?.s("site_tagline")?.takeIf { it.isNotBlank() }
-    val sloganLines = sloganRaw?.let { wrap(it.uppercase(), paint(25f, pal.accent, bold = true), 512f).take(2) }
-        ?: emptyList()
-    val headerH = if (sloganLines.size > 1) 150f else 116f
-    val gapAfterHeader = 30f
-    val photoH = 440f
-    val gapAfterPhoto = 42f
-    val namePaint = paint(54f, pal.title, bold = true)
-    val nameLines = wrap(p.s("name") ?: "-", namePaint, contentW - 24f).take(2)
-    val nameLineH = 62f
-    val sub = listOfNotNull(p.s("category_name"), p.s("brand_name"))
-        .filter { it.isNotBlank() }.joinToString("  •  ")
-    val subH = if (sub.isNotBlank()) 46f else 12f
-    val gapBeforePrice = 34f // includes centred accent divider
-    val pricePillH = 92f
-    val gapAfterPrice = 30f
-    val featuresH = 146f // icon + up to 2 label lines, clear of variant rows
-    val variantRowH = 112f
-    val variantGap = 14f
-    val variantsHeadH = if (variants.isEmpty()) 0f else 46f
-    val variantsH = if (variants.isEmpty()) 0f
-        else variantsHeadH + variants.size * variantRowH + (variants.size - 1) * variantGap
-    val gapBeforeBar = 30f
-    val barH = 122f
-    val footerH = 52f
-
-    val height = (pad + headerH + gapAfterHeader + photoH + gapAfterPhoto +
-        nameLines.size * nameLineH + subH + gapBeforePrice + pricePillH +
-        gapAfterPrice + featuresH + variantsH + gapBeforeBar + barH + footerH + pad).toInt()
-
-    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-    val canvas = Canvas(bitmap)
-    canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        shader = LinearGradient(0f, 0f, 0f, height.toFloat(), pal.bgTop, pal.bgBottom, Shader.TileMode.CLAMP)
-    })
-
-    var y = pad
-    // ---- Header: logo, store name (top) + slogan (below), genuine badge ----
-    val logoRect = RectF(pad, y + 6f, pad + 104f, y + 110f)
-    if (logo != null) drawContain(canvas, logo, logoRect, 22f)
-    else {
-        canvas.drawRoundRect(logoRect, 22f, 22f, fill(pal.placeholderBg))
-        canvas.drawRoundRect(logoRect, 22f, 22f, stroke(pal.accent, 3f))
-        val ap = paint(52f, pal.accent, bold = true)
-        canvas.drawText("A", logoRect.centerX() - ap.measureText("A") / 2f, logoRect.centerY() + 19f, ap)
+    fun drawPhoto(canvas: Canvas, dst: RectF, radius: Float) {
+        if (mainPhoto != null) drawContain(canvas, mainPhoto, dst, radius)
+        else {
+            canvas.drawRoundRect(dst, radius, radius, fill(pal.panel))
+            centred(canvas, "No photo", dst.centerY() + 12f,
+                paint(36f, pal.muted, bold = true), dst.centerX())
+        }
+        canvas.drawRoundRect(dst, radius, radius, stroke(pal.accent, 3f))
     }
+
     val storeName = p.optJSONObject("store")?.s("store_name")?.takeIf { it.isNotBlank() }
         ?: Prefs.user()?.s("store_name")?.takeIf { it.isNotBlank() } ?: "Anysoft"
-    val slogan = sloganRaw
-    val badgeW = 252f
-    val textX = pad + 128f
-    val textMaxW = width - pad - badgeW - 28f - textX
-    val storePaint = fit(storeName, 54f, textMaxW, pal.title)
-    if (slogan != null) {
-        canvas.drawText(ellipsize(storeName, storePaint, textMaxW), textX, y + 58f, storePaint)
-        sloganLines.forEachIndexed { i, line ->
-            canvas.drawText(line, textX + 2f, y + 100f + i * 34f, paint(25f, pal.accent, bold = true))
-        }
-    } else {
-        // No slogan: name single line, vertically centred, no blank space.
-        canvas.drawText(ellipsize(storeName, storePaint, textMaxW), textX, y + 76f, storePaint)
+    val slogan = edits.slogan.ifBlank {
+        p.optJSONObject("store")?.s("site_tagline")?.takeIf { it.isNotBlank() }
+            ?: Prefs.user()?.s("site_tagline")?.takeIf { it.isNotBlank() } ?: ""
     }
-    val badge = RectF(width - pad - badgeW, y + 14f, width - pad, y + 102f)
-    canvas.drawRoundRect(badge, 22f, 22f, stroke(pal.accent, 3f))
-    canvas.drawText("✓ GENUINE", badge.left + 36f, badge.top + 40f, paint(30f, pal.badgeText, bold = true))
-    canvas.drawText("PRODUCTS", badge.left + 36f, badge.top + 76f, paint(30f, pal.badgeText, bold = true))
-    y += headerH + gapAfterHeader
+    val title = edits.title.ifBlank { p.s("name") ?: "-" }
+    val priceText = edits.priceText.ifBlank { rs(p.d("price")) }
+    val badgeText = edits.badgeText.ifBlank { "✓ GENUINE" }
+    val phone = edits.phone.ifBlank { "+94 75 456 7774" }
+    val site = edits.website.ifBlank {
+        storeProductUrl(p).removePrefix("https://").removePrefix("http://").substringBefore("/product/")
+    }
+    val featureLabels = edits.features.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+        .ifEmpty {
+            listOf("100% Genuine", "Warranty", "Island-wide Delivery",
+                if (p.d("stock") > 0) "In Stock" else "Order Now")
+        }.take(4)
+    val sub = listOfNotNull(p.s("category_name"), p.s("brand_name"))
+        .filter { it.isNotBlank() }.joinToString("  •  ")
 
-    // ---- Main photo (contained on white, brand chip) ----
-    val photoRect = RectF(pad, y, width - pad, y + photoH)
-    if (mainPhoto != null) drawContain(canvas, mainPhoto, photoRect, 32f)
-    else {
-        canvas.drawRoundRect(photoRect, 32f, 32f, fill(pal.placeholderBg))
-        centred(canvas, "No photo", photoRect.centerY() + 12f, paint(36f, pal.muted, bold = true))
+    val isSplit = template.layout in listOf(ShareLayout.SplitLeft, ShareLayout.SplitRight)
+    val headerH = when (template.header) {
+        ShareHeader.TopBar -> 104f
+        ShareHeader.Minimal -> 84f
+        else -> if (slogan.isNotBlank()) 132f else 104f
     }
-    canvas.drawRoundRect(photoRect, 32f, 32f, stroke(pal.photoStroke, 3f))
-    p.s("brand_name")?.takeIf { it.isNotBlank() }?.let { brand ->
-        val bp = paint(28f, ink, bold = true)
-        val label = brand.uppercase()
-        val chip = RectF(pad + 24f, y + 24f, pad + 24f + bp.measureText(label) + 44f, y + 80f)
-        canvas.drawRoundRect(chip, 28f, 28f, fill(white))
-        canvas.drawText(label, chip.left + 22f, chip.centerY() + 10f, bp)
+    val titleSize = if (template.layout == ShareLayout.BoldType) 76f else 54f
+    val titlePaint = paint(titleSize, pal.title, bold = true)
+    val titleMaxW = if (isSplit) contentW * 0.52f else contentW - 24f
+    val titleLines = wrap(title, titlePaint, titleMaxW).take(3)
+    val titleLineH = titleSize + 10f
+    val photoH = when (template.layout) {
+        ShareLayout.PhotoFirst -> 520f
+        ShareLayout.CirclePhoto -> 500f
+        ShareLayout.ArchPhoto -> 540f
+        ShareLayout.Polaroid -> 560f
+        ShareLayout.Minimal -> 340f
+        else -> 440f
     }
-    if (template == ShareTemplate.GreenOffer) {
-        val op = paint(30f, ink, bold = true)
-        val label = "★ SPECIAL OFFER"
-        val chipW = op.measureText(label) + 52f
-        val chip = RectF(width - pad - 24f - chipW, y + 24f, width - pad - 24f, y + 84f)
-        canvas.drawRoundRect(chip, 30f, 30f, fill(pal.accent))
-        canvas.drawText(label, chip.left + 26f, chip.centerY() + 11f, op)
+    val mainH = if (isSplit) maxOf(photoH, titleLines.size * titleLineH + 260f)
+        else photoH + 36f + titleLines.size * titleLineH + (if (sub.isNotBlank()) 44f else 8f)
+    val priceH = when (template.priceStyle) {
+        SharePriceStyle.CircleBadge -> 40f // badge overlaps photo
+        SharePriceStyle.Ribbon -> 104f
+        SharePriceStyle.BigText -> 96f
+        else -> 116f
     }
-    y += photoH + gapAfterPhoto
+    val featuresH = when (template.featureStyle) {
+        ShareFeatureStyle.None -> 0f
+        ShareFeatureStyle.Checklist -> 44f + featureLabels.size * 48f
+        ShareFeatureStyle.Strip -> 84f
+        ShareFeatureStyle.IconRow -> 150f
+    }
+    val variantH = when {
+        variants.isEmpty() -> 0f
+        template.variantStyle == ShareVariantStyle.Rows -> 46f + variants.size * 126f
+        template.variantStyle == ShareVariantStyle.Chips -> 46f + ((variants.size + 1) / 2) * 96f
+        template.variantStyle == ShareVariantStyle.Table -> 46f + variants.size * 72f
+        else -> 46f + variants.size * 64f
+    }
+    val footerH = when (template.footerStyle) {
+        ShareFooterStyle.Centered -> 150f
+        else -> 154f
+    }
+    val height = (pad + headerH + 28f + mainH + priceH + featuresH +
+        variantH + footerH + pad).toInt()
 
-    // ---- Name + category/brand ----
-    nameLines.forEach { line ->
-        y += nameLineH
-        centred(canvas, line, y - 14f, namePaint)
-    }
-    if (sub.isNotBlank()) {
-        y += subH
-        val subText = sub.uppercase()
-        val subPaint = fit(subText, 28f, contentW - 24f, pal.sub)
-        centred(canvas, ellipsize(subText, subPaint, contentW - 24f), y - 10f, subPaint)
-    } else y += subH
-
-    // ---- Accent divider + price pill ----
-    canvas.drawRoundRect(RectF(width / 2f - 60f, y + 12f, width / 2f + 60f, y + 17f), 3f, 3f, fill(pal.accent))
-    y += gapBeforePrice
-    val priceText = rs(p.d("price"))
-    val pp = fit(priceText, 60f, contentW - 180f, pal.priceText)
-    val pillW = pp.measureText(priceText) + 140f
-    val pill = RectF((width - pillW) / 2f, y, (width + pillW) / 2f, y + pricePillH)
-    canvas.drawRoundRect(pill, pricePillH / 2f, pricePillH / 2f, fill(pal.pricePillBg))
-    canvas.drawRoundRect(pill, pricePillH / 2f, pricePillH / 2f, stroke(pal.accent, 4f))
-    centred(canvas, priceText, pill.centerY() + 21f, pp)
-    y += pricePillH + gapAfterPrice
-
-    // ---- Feature row ----
-    val features = listOf(
-        "✓" to "100% Genuine", "★" to "Warranty",
-        "➤" to "Island-wide Delivery", "●" to if (p.d("stock") > 0) "In Stock" else "Order Now"
+    val bitmap = Bitmap.createBitmap(
+        (width * scale).toInt().coerceAtLeast(1),
+        (height * scale).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888
     )
-    canvas.drawRoundRect(RectF(pad, y, width - pad, y + featuresH), 26f, 26f, fill(pal.placeholderBg))
-    val colW = contentW / features.size
-    features.forEachIndexed { i, (icon, label) ->
-        val cx = pad + colW * i + colW / 2f
-        canvas.drawCircle(cx, y + 40f, 29f, stroke(pal.accent, 3f))
-        val ip = paint(30f, pal.accent, bold = true)
-        canvas.drawText(icon, cx - ip.measureText(icon) / 2f, y + 51f, ip)
-        val lp = paint(23f, pal.featureText, bold = true)
-        wrap(label, lp, colW - 14f).take(2).forEachIndexed { li, line ->
-            canvas.drawText(line, cx - lp.measureText(line) / 2f, y + 102f + li * 30f, lp)
+    val canvas = Canvas(bitmap)
+    canvas.scale(scale, scale)
+    canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        shader = LinearGradient(0f, 0f, width.toFloat(), height.toFloat(),
+            pal.bgTop, pal.bgBottom, Shader.TileMode.CLAMP)
+    })
+    // Decorative corner circles (all layouts, subtle)
+    canvas.drawCircle(width - 40f, 60f, 190f, fill(android.graphics.Color.argb(28, 255, 255, 255)))
+    canvas.drawCircle(30f, height - 120f, 150f, fill(android.graphics.Color.argb(22, 255, 255, 255)))
+
+    var y = pad
+    // ---------- Header ----------
+    when (template.header) {
+        ShareHeader.TopBar -> {
+            canvas.drawRect(0f, 0f, width.toFloat(), pad + headerH - 20f, fill(pal.accent))
+            val sp = fit(storeName.uppercase(), 44f, contentW - 220f,
+                if (pal.light) white else ink)
+            canvas.drawText(ellipsize(storeName.uppercase(), sp, contentW - 220f), pad, y + 62f, sp)
+            val bp = paint(28f, if (pal.light) white else ink, bold = true)
+            canvas.drawText(badgeText, width - pad - bp.measureText(badgeText), y + 62f, bp)
+            if (slogan.isNotBlank()) canvas.drawText(
+                ellipsize(slogan.uppercase(), paint(24f, pal.title, bold = true), contentW),
+                pad, y + headerH + 6f, paint(24f, pal.title, bold = true))
+        }
+        ShareHeader.Centered -> {
+            val logoRect = RectF(width / 2f - 46f, y, width / 2f + 46f, y + 92f)
+            if (logo != null) drawContain(canvas, logo, logoRect, 20f)
+            val sp = fit(storeName, 46f, contentW - 40f, pal.title)
+            centred(canvas, ellipsize(storeName, sp, contentW - 40f), y + headerH - 6f, sp)
+        }
+        ShareHeader.Minimal -> {
+            val sp = fit(storeName, 38f, contentW - 260f, pal.title)
+            canvas.drawText(ellipsize(storeName, sp, contentW - 260f), pad, y + 52f, sp)
+            val bp = paint(26f, pal.accent, bold = true)
+            canvas.drawText(badgeText, width - pad - bp.measureText(badgeText), y + 52f, bp)
+            canvas.drawRect(pad, y + 70f, width - pad, y + 73f, fill(pal.accent))
+        }
+        ShareHeader.Standard -> {
+            val logoRect = RectF(pad, y + 4f, pad + 96f, y + 100f)
+            if (logo != null) drawContain(canvas, logo, logoRect, 20f)
+            else {
+                canvas.drawRoundRect(logoRect, 20f, 20f, fill(pal.panel))
+                canvas.drawRoundRect(logoRect, 20f, 20f, stroke(pal.accent, 3f))
+                val ap = paint(48f, pal.accent, bold = true)
+                canvas.drawText("A", logoRect.centerX() - ap.measureText("A") / 2f,
+                    logoRect.centerY() + 17f, ap)
+            }
+            val textX = pad + 120f
+            val textMaxW = width - pad - 230f - textX
+            val sp = fit(storeName, 50f, textMaxW, pal.title)
+            canvas.drawText(ellipsize(storeName, sp, textMaxW), textX,
+                y + if (slogan.isNotBlank()) 54f else 68f, sp)
+            if (slogan.isNotBlank()) {
+                val sl = paint(24f, pal.accent, bold = true)
+                canvas.drawText(ellipsize(slogan.uppercase(), sl, textMaxW), textX + 2f, y + 94f, sl)
+            }
+            val badge = RectF(width - pad - 210f, y + 12f, width - pad, y + 92f)
+            canvas.drawRoundRect(badge, 20f, 20f, stroke(pal.accent, 3f))
+            val bp = fit(badgeText, 27f, 180f, pal.title)
+            centred(canvas, ellipsize(badgeText, bp, 180f), badge.centerY() + 10f, bp, badge.centerX())
         }
     }
-    y += featuresH
+    y += headerH + 28f
+    val mainTop = y
 
-    // ---- Variant rows (photo, name, price — full width, never clipped) ----
+    fun drawTitleBlock(x: Float, top: Float, maxW: Float, alignCenter: Boolean): Float {
+        var ty = top
+        val lines = wrap(title, titlePaint, maxW).take(3)
+        lines.forEach { line ->
+            ty += titleLineH
+            if (alignCenter) centred(canvas, line, ty - 12f, titlePaint)
+            else canvas.drawText(line, x, ty - 12f, titlePaint)
+        }
+        if (sub.isNotBlank()) {
+            ty += 44f
+            val subText = sub.uppercase()
+            val subPaint = fit(subText, 27f, maxW, pal.sub)
+            if (alignCenter) centred(canvas, ellipsize(subText, subPaint, maxW), ty - 8f, subPaint)
+            else canvas.drawText(ellipsize(subText, subPaint, maxW), x, ty - 8f, subPaint)
+        }
+        return ty
+    }
+    fun drawBrandChip(photoRect: RectF) {
+        p.s("brand_name")?.takeIf { it.isNotBlank() }?.let { brand ->
+            val bp = paint(27f, ink, bold = true)
+            val label = brand.uppercase()
+            val chipW = minOf(bp.measureText(label) + 44f, photoRect.width() - 40f)
+            val chip = RectF(photoRect.left + 22f, photoRect.top + 22f,
+                photoRect.left + 22f + chipW, photoRect.top + 76f)
+            canvas.drawRoundRect(chip, 27f, 27f, fill(white))
+            canvas.drawText(ellipsize(label, bp, chipW - 40f), chip.left + 22f, chip.centerY() + 10f, bp)
+        }
+    }
+    fun drawPriceBadge(photoRect: RectF) {
+        if (template.priceStyle != SharePriceStyle.CircleBadge) return
+        val cx = photoRect.right - 96f; val cy = photoRect.bottom - 40f
+        canvas.drawCircle(cx, cy, 104f, fill(pal.accent))
+        canvas.drawCircle(cx, cy, 104f, stroke(white, 5f))
+        val pp = fit(priceText, 40f, 176f, if (pal.light) white else ink)
+        centred(canvas, ellipsize(priceText, pp, 176f), cy + 8f, pp, cx)
+        centred(canvas, "ONLY", cy - 38f, paint(24f, if (pal.light) white else ink, bold = true), cx)
+    }
+
+    // ---------- Main photo + title ----------
+    when (template.layout) {
+        ShareLayout.SplitLeft, ShareLayout.SplitRight -> {
+            val photoW = contentW * 0.44f
+            val photoRect = if (template.layout == ShareLayout.SplitLeft)
+                RectF(pad, y, pad + photoW, y + photoH)
+            else RectF(width - pad - photoW, y, width - pad, y + photoH)
+            drawPhoto(canvas, photoRect, 30f)
+            drawBrandChip(photoRect); drawPriceBadge(photoRect)
+            val textX = if (template.layout == ShareLayout.SplitLeft)
+                photoRect.right + 36f else pad
+            drawTitleBlock(textX, y + 10f, contentW - photoW - 36f, alignCenter = false)
+        }
+        ShareLayout.Magazine, ShareLayout.BoldType -> {
+            var ty = drawTitleBlock(pad, y, contentW - 24f,
+                alignCenter = template.layout == ShareLayout.Magazine)
+            ty += 26f
+            val photoRect = RectF(pad, ty, width - pad, ty + photoH - 120f)
+            drawPhoto(canvas, photoRect, if (template.layout == ShareLayout.Magazine) 8f else 30f)
+            drawBrandChip(photoRect); drawPriceBadge(photoRect)
+        }
+        ShareLayout.CirclePhoto -> {
+            val d = photoH - 30f
+            val rect = RectF(width / 2f - d / 2f, y, width / 2f + d / 2f, y + d)
+            canvas.save()
+            val path = android.graphics.Path().apply {
+                addCircle(rect.centerX(), rect.centerY(), d / 2f, android.graphics.Path.Direction.CW)
+            }
+            canvas.clipPath(path)
+            canvas.drawRect(rect, fill(white))
+            if (mainPhoto != null) {
+                val sc = minOf(rect.width() / mainPhoto.width, rect.height() / mainPhoto.height)
+                val w = mainPhoto.width * sc; val h = mainPhoto.height * sc
+                canvas.drawBitmap(mainPhoto, null,
+                    RectF(rect.centerX() - w / 2f, rect.centerY() - h / 2f,
+                        rect.centerX() + w / 2f, rect.centerY() + h / 2f),
+                    Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+            }
+            canvas.restore()
+            canvas.drawCircle(rect.centerX(), rect.centerY(), d / 2f, stroke(pal.accent, 6f))
+            drawPriceBadge(rect)
+            drawTitleBlock(pad, y + photoH + 8f, contentW - 24f, alignCenter = true)
+        }
+        ShareLayout.ArchPhoto -> {
+            val w = contentW * 0.78f
+            val rect = RectF(width / 2f - w / 2f, y, width / 2f + w / 2f, y + photoH)
+            canvas.save()
+            val path = android.graphics.Path().apply {
+                moveTo(rect.left, rect.bottom)
+                lineTo(rect.left, rect.top + w / 2f)
+                arcTo(RectF(rect.left, rect.top, rect.right, rect.top + w), 180f, 180f)
+                lineTo(rect.right, rect.bottom); close()
+            }
+            canvas.clipPath(path)
+            canvas.drawRect(rect, fill(white))
+            if (mainPhoto != null) {
+                val sc = minOf(rect.width() / mainPhoto.width, rect.height() / mainPhoto.height)
+                val iw = mainPhoto.width * sc; val ih = mainPhoto.height * sc
+                canvas.drawBitmap(mainPhoto, null,
+                    RectF(rect.centerX() - iw / 2f, rect.centerY() - ih / 2f,
+                        rect.centerX() + iw / 2f, rect.centerY() + ih / 2f),
+                    Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+            }
+            canvas.restore()
+            canvas.drawPath(path, stroke(pal.accent, 5f))
+            drawPriceBadge(rect)
+            drawTitleBlock(pad, y + photoH + 8f, contentW - 24f, alignCenter = true)
+        }
+        ShareLayout.Polaroid -> {
+            canvas.save()
+            canvas.rotate(-2f, width / 2f, y + photoH / 2f)
+            val frame = RectF(pad + 30f, y, width - pad - 30f, y + photoH)
+            canvas.drawRoundRect(frame, 12f, 12f, fill(white))
+            val inner = RectF(frame.left + 26f, frame.top + 26f, frame.right - 26f, frame.bottom - 96f)
+            if (mainPhoto != null) drawContain(canvas, mainPhoto, inner, 6f)
+            else canvas.drawRect(inner, fill(pal.panel))
+            val cap = fit(title, 34f, frame.width() - 80f, ink)
+            centred(canvas, ellipsize(title, cap, frame.width() - 80f),
+                frame.bottom - 36f, cap)
+            canvas.restore()
+            drawTitleBlock(pad, y + photoH + 8f, contentW - 24f, alignCenter = true)
+        }
+        ShareLayout.PhotoFirst -> {
+            val rect = RectF(0f, y - 28f, width.toFloat(), y - 28f + photoH)
+            if (mainPhoto != null) drawCover(canvas, mainPhoto, rect)
+            else canvas.drawRect(rect, fill(pal.panel))
+            drawBrandChip(RectF(pad, rect.top, width - pad, rect.bottom))
+            drawPriceBadge(RectF(pad, rect.top, width - pad, rect.bottom))
+            drawTitleBlock(pad, y + photoH - 10f, contentW - 24f, alignCenter = true)
+        }
+        ShareLayout.Minimal -> {
+            val rect = RectF(width - pad - 380f, y, width - pad, y + photoH)
+            drawPhoto(canvas, rect, 18f)
+            drawPriceBadge(rect)
+            drawTitleBlock(pad, y + 20f, contentW - 420f, alignCenter = false)
+        }
+        ShareLayout.Classic -> {
+            val rect = RectF(pad, y, width - pad, y + photoH)
+            drawPhoto(canvas, rect, 32f)
+            drawBrandChip(rect); drawPriceBadge(rect)
+            drawTitleBlock(pad, y + photoH + 8f, contentW - 24f, alignCenter = true)
+        }
+    }
+    y = mainTop + mainH
+
+    // ---------- Price ----------
+    when (template.priceStyle) {
+        SharePriceStyle.CircleBadge -> y += priceH
+        SharePriceStyle.Pill -> {
+            val pp = fit(priceText, 58f, contentW - 200f, pal.light.let { if (it) white else ink })
+            val pillW = pp.measureText(priceText) + 150f
+            val pill = RectF((width - pillW) / 2f, y + 10f, (width + pillW) / 2f, y + 102f)
+            canvas.drawRoundRect(pill, 46f, 46f, fill(pal.accent))
+            centred(canvas, priceText, pill.centerY() + 20f, pp)
+            y += priceH
+        }
+        SharePriceStyle.Ribbon -> {
+            canvas.drawRect(0f, y + 8f, width.toFloat(), y + 96f, fill(pal.accent))
+            val pp = fit("★  $priceText  ★", 54f, contentW, if (pal.light) white else ink)
+            centred(canvas, "★  $priceText  ★", y + 70f, pp)
+            y += priceH
+        }
+        SharePriceStyle.BigText -> {
+            val pp = fit(priceText, 72f, contentW - 40f, pal.accent)
+            canvas.drawText(priceText, pad, y + 78f, pp)
+            canvas.drawRect(pad, y + 92f, pad + 180f, y + 98f, fill(pal.accent))
+            y += priceH
+        }
+        SharePriceStyle.Tag -> {
+            val pp = fit(priceText, 52f, 520f, if (pal.light) white else ink)
+            val tagW = pp.measureText(priceText) + 150f
+            val tag = RectF(pad, y + 12f, pad + tagW, y + 104f)
+            val path = android.graphics.Path().apply {
+                moveTo(tag.left, tag.top); lineTo(tag.right - 44f, tag.top)
+                lineTo(tag.right, tag.centerY()); lineTo(tag.right - 44f, tag.bottom)
+                lineTo(tag.left, tag.bottom); close()
+            }
+            canvas.drawPath(path, fill(pal.accent))
+            canvas.drawCircle(tag.left + 36f, tag.centerY(), 13f, fill(pal.bgTop))
+            canvas.drawText(priceText, tag.left + 70f, tag.centerY() + 18f, pp)
+            y += priceH
+        }
+    }
+
+    // ---------- Features ----------
+    when (template.featureStyle) {
+        ShareFeatureStyle.None -> {}
+        ShareFeatureStyle.IconRow -> {
+            canvas.drawRoundRect(RectF(pad, y, width - pad, y + featuresH), 26f, 26f, fill(pal.panel))
+            val colW = contentW / featureLabels.size
+            featureLabels.forEachIndexed { i, label ->
+                val cx = pad + colW * i + colW / 2f
+                canvas.drawCircle(cx, y + 40f, 29f, stroke(pal.accent, 3f))
+                val ip = paint(30f, pal.accent, bold = true)
+                canvas.drawText("✓", cx - ip.measureText("✓") / 2f, y + 51f, ip)
+                val lp = paint(23f, pal.title, bold = true)
+                wrap(label, lp, colW - 14f).take(2).forEachIndexed { li, line ->
+                    canvas.drawText(line, cx - lp.measureText(line) / 2f, y + 102f + li * 30f, lp)
+                }
+            }
+            y += featuresH
+        }
+        ShareFeatureStyle.Strip -> {
+            canvas.drawRoundRect(RectF(pad, y + 6f, width - pad, y + 78f), 36f, 36f, stroke(pal.accent, 3f))
+            val text = featureLabels.joinToString("   •   ")
+            val fp = fit(text, 27f, contentW - 60f, pal.title)
+            centred(canvas, ellipsize(text, fp, contentW - 60f), y + 51f, fp)
+            y += featuresH
+        }
+        ShareFeatureStyle.Checklist -> {
+            featureLabels.forEachIndexed { i, label ->
+                val ly = y + 40f + i * 48f
+                canvas.drawCircle(pad + 22f, ly - 10f, 18f, fill(pal.accent))
+                val ip = paint(24f, if (pal.light) white else ink, bold = true)
+                canvas.drawText("✓", pad + 22f - ip.measureText("✓") / 2f, ly - 2f, ip)
+                val lp = fit(label, 30f, contentW - 90f, pal.title)
+                canvas.drawText(ellipsize(label, lp, contentW - 90f), pad + 58f, ly, lp)
+            }
+            y += featuresH
+        }
+    }
+
+    // ---------- Variants ----------
     if (variants.isNotEmpty()) {
-        canvas.drawText("VARIANTS", pad + 4f, y + 30f, paint(26f, pal.accent, bold = true))
-        val count = "${variants.size} option${if (variants.size == 1) "" else "s"}"
-        val cp = paint(26f, pal.muted)
-        canvas.drawText(count, width - pad - 4f - cp.measureText(count), y + 30f, cp)
-        y += variantsHeadH
-    }
-    variants.forEachIndexed { i, v ->
-        val row = RectF(pad, y, width - pad, y + variantRowH)
-        canvas.drawRoundRect(row, 26f, 26f, fill(pal.variantRowBg))
-        if (pal.variantRowStroke != 0) canvas.drawRoundRect(row, 26f, 26f, stroke(pal.variantRowStroke, 2f))
-        val thumb = RectF(pad + 18f, y + 14f, pad + 18f + 132f, y + variantRowH - 14f)
-        val photo = variantPhotos.getOrNull(i) ?: mainPhoto
-        if (photo != null) drawContain(canvas, photo, thumb, 18f)
-        else {
-            canvas.drawRoundRect(thumb, 18f, 18f, fill(android.graphics.Color.rgb(232, 240, 252)))
-            val np = paint(34f, pal.accentDark, bold = true)
-            val num = "%02d".format(i + 1)
-            canvas.drawText(num, thumb.centerX() - np.measureText(num) / 2f, thumb.centerY() + 12f, np)
+        canvas.drawText("VARIANTS", pad + 4f, y + 32f, paint(26f, pal.accent, bold = true))
+        y += 46f
+        when (template.variantStyle) {
+            ShareVariantStyle.Rows -> variants.forEachIndexed { i, v ->
+                val row = RectF(pad, y, width - pad, y + 112f)
+                canvas.drawRoundRect(row, 26f, 26f,
+                    fill(if (pal.light) white else white))
+                val thumb = RectF(pad + 18f, y + 14f, pad + 150f, y + 98f)
+                val photo = variantPhotos.getOrNull(i) ?: mainPhoto
+                if (photo != null) drawContain(canvas, photo, thumb, 18f)
+                else canvas.drawRoundRect(thumb, 18f, 18f,
+                    fill(android.graphics.Color.rgb(232, 240, 252)))
+                val vPrice = rs(v.d("price").takeIf { it > 0 } ?: v.d("selling_price"))
+                val vpp = fit(vPrice, 36f, 300f, pal.accent)
+                val vPillW = vpp.measureText(vPrice) + 56f
+                val vPill = RectF(row.right - 24f - vPillW, row.centerY() - 34f,
+                    row.right - 24f, row.centerY() + 34f)
+                canvas.drawRoundRect(vPill, 34f, 34f, fill(pal.bgTop))
+                canvas.drawText(vPrice, vPill.centerX() - vpp.measureText(vPrice) / 2f,
+                    vPill.centerY() + 13f, vpp)
+                val nameX = thumb.right + 26f
+                val nameMaxW = vPill.left - 24f - nameX
+                val vp = fit(v.s("variant_name") ?: "Variant", 38f, nameMaxW, ink)
+                canvas.drawText(ellipsize(v.s("variant_name") ?: "Variant", vp, nameMaxW),
+                    nameX, row.centerY() + 13f, vp)
+                y += 126f
+            }
+            ShareVariantStyle.Chips -> variants.chunked(2).forEach { rowVars ->
+                rowVars.forEachIndexed { ci, v ->
+                    val chipW = (contentW - 16f) / 2f
+                    val chip = RectF(pad + ci * (chipW + 16f), y,
+                        pad + ci * (chipW + 16f) + chipW, y + 82f)
+                    canvas.drawRoundRect(chip, 41f, 41f, fill(pal.panel))
+                    canvas.drawRoundRect(chip, 41f, 41f, stroke(pal.accent, 2f))
+                    val vPrice = rs(v.d("price").takeIf { it > 0 } ?: v.d("selling_price"))
+                    val label = "${v.s("variant_name") ?: "Variant"}  •  $vPrice"
+                    val lp = fit(label, 29f, chipW - 44f, pal.title)
+                    centred(canvas, ellipsize(label, lp, chipW - 44f),
+                        chip.centerY() + 10f, lp, chip.centerX())
+                }
+                y += 96f
+            }
+            ShareVariantStyle.Table -> variants.forEach { v ->
+                val vPrice = rs(v.d("price").takeIf { it > 0 } ?: v.d("selling_price"))
+                val vp = fit(v.s("variant_name") ?: "Variant", 34f, contentW - 340f, pal.title)
+                canvas.drawText(ellipsize(v.s("variant_name") ?: "Variant", vp, contentW - 340f),
+                    pad + 8f, y + 46f, vp)
+                val pp = fit(vPrice, 34f, 300f, pal.accent)
+                canvas.drawText(vPrice, width - pad - 8f - pp.measureText(vPrice), y + 46f, pp)
+                canvas.drawRect(pad, y + 62f, width - pad, y + 64f,
+                    fill(android.graphics.Color.argb(90, 255, 255, 255)))
+                y += 72f
+            }
+            ShareVariantStyle.List -> variants.forEach { v ->
+                val vPrice = rs(v.d("price").takeIf { it > 0 } ?: v.d("selling_price"))
+                canvas.drawCircle(pad + 16f, y + 30f, 9f, fill(pal.accent))
+                val label = "${v.s("variant_name") ?: "Variant"} — $vPrice"
+                val lp = fit(label, 32f, contentW - 70f, pal.title)
+                canvas.drawText(ellipsize(label, lp, contentW - 70f), pad + 44f, y + 42f, lp)
+                y += 64f
+            }
         }
-        val vPrice = rs(v.d("price").takeIf { it > 0 } ?: v.d("selling_price"))
-        val vpp = fit(vPrice, 36f, 300f, pal.variantPrice)
-        val vPillW = vpp.measureText(vPrice) + 56f
-        val vPill = RectF(row.right - 24f - vPillW, row.centerY() - 34f, row.right - 24f, row.centerY() + 34f)
-        canvas.drawRoundRect(vPill, 34f, 34f, fill(pal.variantPillBg))
-        canvas.drawText(vPrice, vPill.centerX() - vpp.measureText(vPrice) / 2f, vPill.centerY() + 13f, vpp)
-        val nameX = thumb.right + 26f
-        val nameMaxW = vPill.left - 24f - nameX
-        val vp = fit(v.s("variant_name") ?: "Variant", 38f, nameMaxW, pal.variantName)
-        canvas.drawText(
-            ellipsize(v.s("variant_name") ?: "Variant", vp, nameMaxW),
-            nameX, row.centerY() + 13f, vp
-        )
-        y += variantRowH + if (i < variants.lastIndex) variantGap else 0f
     }
 
-    // ---- Order bar + footer ----
-    y += gapBeforeBar
-    val bar = RectF(pad, y, width - pad, y + barH)
-    canvas.drawRoundRect(bar, 34f, 34f, fill(pal.barBg))
-    canvas.drawRoundRect(bar, 34f, 34f, stroke(pal.accent, 4f))
-    val site = storeProductUrl(p).removePrefix("https://").removePrefix("http://")
-        .substringBefore("/product/")
-    canvas.drawText("Order now:", bar.left + 40f, bar.top + 50f, paint(30f, pal.barAccent, italic = true))
-    val sp = fit(site, 36f, 360f, pal.barText)
-    canvas.drawText(ellipsize(site, sp, 360f), bar.left + 40f, bar.top + 98f, sp)
-    canvas.drawCircle(bar.left + 462f, bar.centerY(), 32f, fill(android.graphics.Color.rgb(37, 211, 102)))
-    val wa = paint(34f, white, bold = true)
-    canvas.drawText("✆", bar.left + 462f - wa.measureText("✆") / 2f, bar.centerY() + 12f, wa)
-    canvas.drawText("+94 75 456 7774", bar.left + 508f, bar.centerY() + 11f, paint(29f, pal.barText, bold = true))
-    val shop = RectF(bar.right - 196f, bar.centerY() - 36f, bar.right - 24f, bar.centerY() + 36f)
-    canvas.drawRoundRect(shop, 36f, 36f, fill(pal.shopBg))
-    canvas.drawText("SHOP NOW ›", shop.left + 22f, shop.centerY() + 10f, paint(26f, pal.shopText, bold = true))
-    y += barH
-    val footer = "•  100% Genuine Product  •  Island-wide Delivery  •  Warranty Available  •"
-    val fp = fit(footer, 27f, contentW, pal.footer, bold = false)
-    centred(canvas, footer, y + 40f, fp)
+    // ---------- Footer ----------
+    y += 24f
+    when (template.footerStyle) {
+        ShareFooterStyle.OrderBar -> {
+            val bar = RectF(pad, y, width - pad, y + 122f)
+            canvas.drawRoundRect(bar, 34f, 34f, fill(pal.panel))
+            canvas.drawRoundRect(bar, 34f, 34f, stroke(pal.accent, 4f))
+            canvas.drawText("Order now:", bar.left + 40f, bar.top + 50f,
+                paint(30f, pal.accent, italic = true))
+            val sp = fit(site, 36f, 380f, pal.title)
+            canvas.drawText(ellipsize(site, sp, 380f), bar.left + 40f, bar.top + 98f, sp)
+            canvas.drawCircle(bar.left + 482f, bar.centerY(), 32f,
+                fill(android.graphics.Color.rgb(37, 211, 102)))
+            val wa = paint(34f, white, bold = true)
+            canvas.drawText("✆", bar.left + 482f - wa.measureText("✆") / 2f,
+                bar.centerY() + 12f, wa)
+            val php = fit(phone, 29f, 300f, pal.title)
+            canvas.drawText(phone, bar.left + 528f, bar.centerY() + 11f, php)
+            val shop = RectF(bar.right - 196f, bar.centerY() - 36f, bar.right - 24f, bar.centerY() + 36f)
+            canvas.drawRoundRect(shop, 36f, 36f, fill(pal.accent))
+            canvas.drawText("SHOP NOW ›", shop.left + 22f, shop.centerY() + 10f,
+                paint(26f, if (pal.light) white else ink, bold = true))
+        }
+        ShareFooterStyle.SplitBar -> {
+            val left = RectF(pad, y, pad + contentW * 0.55f, y + 122f)
+            val right = RectF(left.right + 16f, y, width - pad, y + 122f)
+            canvas.drawRoundRect(left, 28f, 28f, fill(pal.accent))
+            centred(canvas, "✆  $phone", left.centerY() + 12f,
+                fit("✆  $phone", 34f, left.width() - 40f, if (pal.light) white else ink),
+                left.centerX())
+            canvas.drawRoundRect(right, 28f, 28f, stroke(pal.accent, 3f))
+            centred(canvas, ellipsize(site, fit(site, 32f, right.width() - 40f, pal.title),
+                right.width() - 40f), right.centerY() + 11f,
+                fit(site, 32f, right.width() - 40f, pal.title), right.centerX())
+        }
+        ShareFooterStyle.Centered -> {
+            centred(canvas, "Order now", y + 44f, paint(28f, pal.accent, bold = true))
+            val sp = fit(site, 40f, contentW - 40f, pal.title)
+            centred(canvas, ellipsize(site, sp, contentW - 40f), y + 94f, sp)
+            centred(canvas, "✆  $phone", y + 140f, paint(32f, pal.title, bold = true))
+        }
+    }
     return bitmap
 }
+
 
 /** Downloads main/variant/logo photos once for picker + share. IO only. */
 fun loadSharePhotos(context: Context, p: JSONObject): Triple<Bitmap?, List<Bitmap?>, Bitmap?> {
@@ -613,7 +932,8 @@ fun shareProductOnWhatsApp(
     context: Context,
     p: JSONObject,
     template: ShareTemplate = ShareTemplate.PremiumBlue,
-    preRendered: Bitmap? = null
+    preRendered: Bitmap? = null,
+    edits: ShareEdits = ShareEdits()
 ) {
     CoroutineScope(Dispatchers.IO).launch {
         try {
@@ -629,11 +949,16 @@ fun shareProductOnWhatsApp(
                 "• ${v.s("variant_name") ?: "Variant"} — ${rs(v.d("price").takeIf { it > 0 } ?: v.d("selling_price"))}"
             }
             val caption = buildString {
-                append("*${p.s("name") ?: "Product"}*\n")
-                append("${rs(p.d("price"))}\n")
+                append("*${edits.title.ifBlank { p.s("name") ?: "Product" }}*\n")
+                append("${edits.priceText.ifBlank { rs(p.d("price")) }}\n")
+                if (edits.badgeText.isNotBlank()) append("${edits.badgeText}\n")
+                if (edits.features.isNotBlank()) {
+                    append(edits.features.split(",").joinToString("\n") { "✓ ${it.trim()}" })
+                    append("\n")
+                }
                 if (variantLines.isNotBlank()) append("\nVariants:\n$variantLines\n")
-                append("\n${storeProductUrl(p)}\n")
-                append("Anysoft Store • Order: +94 75 456 7774")
+                append("\n${edits.website.ifBlank { storeProductUrl(p) }}\n")
+                append("Anysoft Store • Order: ${edits.phone.ifBlank { "+94 75 456 7774" }}")
             }
             fun intent(pkg: String?) = Intent(Intent.ACTION_SEND).apply {
                 type = "image/png"
@@ -659,8 +984,9 @@ fun shareProductOnWhatsApp(
 }
 
 /**
- * Template picker (v2.8): 4 template thumbnails, tap to select, full
- * preview below, then share the selected card image + caption/link.
+ * Template picker v3.9: 20+ layout thumbnails (rendered on demand at
+ * 1/3 scale), colour swatches below the preview, editable card
+ * details with reset, then share image + caption.
  */
 @Composable
 fun ShareTemplatePicker(
@@ -668,65 +994,149 @@ fun ShareTemplatePicker(
     mainPhoto: Bitmap?,
     variantPhotos: List<Bitmap?>,
     logo: Bitmap?,
-    onShare: (ShareTemplate, Bitmap) -> Unit,
+    onShare: (ShareTemplate, Bitmap, ShareEdits) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val cards = remember(p.toString()) {
+    var selected by remember { mutableStateOf(ShareTemplate.PremiumBlue) }
+    var colourIndex by remember { mutableStateOf(selected.defaultColour) }
+    var edits by remember { mutableStateOf(ShareEdits()) }
+    var showEdit by remember { mutableStateOf(false) }
+
+    val thumbs = remember(p.toString(), colourIndex, edits) {
         ShareTemplate.values().map { t ->
-            t to renderProductShareCard(p, mainPhoto, variantPhotos, logo, t)
+            t to renderProductShareCard(
+                p, mainPhoto, variantPhotos, logo, t,
+                colourIndex = if (t == selected) colourIndex else t.defaultColour,
+                edits = edits, scale = 0.34f
+            )
         }
     }
-    var selected by remember { mutableStateOf(ShareTemplate.PremiumBlue) }
+    val preview = remember(selected, colourIndex, edits, p.toString()) {
+        renderProductShareCard(p, mainPhoto, variantPhotos, logo, selected, colourIndex, edits)
+    }
+
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp)) {
         Text("Choose share template", fontWeight = FontWeight.ExtraBold, fontSize = 20.sp, color = Ink)
-        Text("Tap a template, preview it, then share on WhatsApp", color = Grey, fontSize = 13.sp)
+        Text(
+            "${ShareTemplate.values().size} designs — tap one, pick a colour, edit details if needed",
+            color = Grey, fontSize = 13.sp
+        )
         Spacer(Modifier.height(14.dp))
-        cards.chunked(2).forEach { rowCards ->
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        thumbs.chunked(4).forEach { rowCards ->
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 rowCards.forEach { (template, bitmap) ->
                     val isSel = template == selected
                     Column(
-                        Modifier.weight(1f).clip(RoundedCornerShape(16.dp))
+                        Modifier.weight(1f).clip(RoundedCornerShape(14.dp))
                             .background(if (isSel) BlueLight else Color.White)
-                            .border(if (isSel) 3.dp else 1.dp, if (isSel) Blue else GreyLight, RoundedCornerShape(16.dp))
-                            .clickable { selected = template }
-                            .padding(8.dp),
+                            .border(if (isSel) 3.dp else 1.dp,
+                                if (isSel) Blue else GreyLight, RoundedCornerShape(14.dp))
+                            .clickable {
+                                selected = template
+                                colourIndex = template.defaultColour
+                            }
+                            .padding(6.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Image(
                             bitmap = bitmap.asImageBitmap(),
                             contentDescription = template.label,
-                            modifier = Modifier.fillMaxWidth().height(150.dp).clip(RoundedCornerShape(10.dp)),
+                            modifier = Modifier.fillMaxWidth().height(104.dp)
+                                .clip(RoundedCornerShape(8.dp)),
                             contentScale = ContentScale.Fit
                         )
-                        Spacer(Modifier.height(6.dp))
+                        Spacer(Modifier.height(5.dp))
                         Text(
                             (if (isSel) "✓ " else "") + template.label,
-                            fontWeight = FontWeight.Bold, fontSize = 13.sp,
-                            color = if (isSel) Blue else Ink, maxLines = 1
+                            fontWeight = FontWeight.Bold, fontSize = 11.sp,
+                            color = if (isSel) Blue else Ink,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
-                if (rowCards.size == 1) Spacer(Modifier.weight(1f))
+                repeat(4 - rowCards.size) { Spacer(Modifier.weight(1f)) }
             }
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(10.dp))
         }
+
         Text("Preview — ${selected.label}", fontWeight = FontWeight.Bold, color = Ink)
         Spacer(Modifier.height(8.dp))
-        val preview = cards.first { it.first == selected }.second
         Image(
             bitmap = preview.asImageBitmap(),
             contentDescription = "Selected template preview",
-            modifier = Modifier.fillMaxWidth().height(420.dp).clip(RoundedCornerShape(16.dp))
-                .background(BlueLight),
+            modifier = Modifier.fillMaxWidth().height(460.dp)
+                .clip(RoundedCornerShape(16.dp)).background(BlueLight),
             contentScale = ContentScale.Fit
         )
         Spacer(Modifier.height(14.dp))
+        Text("Colour", fontWeight = FontWeight.Bold, color = Ink)
+        Spacer(Modifier.height(8.dp))
+        Row(
+            Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            shareColours.forEachIndexed { i, colour ->
+                val isSel = i == colourIndex
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(
+                        Modifier.size(52.dp).clip(CircleShape)
+                            .background(Color(colour.mid))
+                            .border(if (isSel) 4.dp else 1.dp,
+                                if (isSel) Blue else GreyLight, CircleShape)
+                            .clickable { colourIndex = i },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(Modifier.size(22.dp).clip(CircleShape).background(Color(colour.accent)))
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        colour.label, fontSize = 10.sp,
+                        fontWeight = if (isSel) FontWeight.Bold else FontWeight.Normal,
+                        color = if (isSel) Blue else Grey, maxLines = 1
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        OutlinedButton(
+            onClick = { showEdit = !showEdit },
+            modifier = Modifier.fillMaxWidth().height(50.dp)
+        ) {
+            Text(if (showEdit) "Hide edit details" else "Edit card details",
+                fontWeight = FontWeight.Bold)
+        }
+        if (showEdit) {
+            Spacer(Modifier.height(12.dp))
+            FormField("Title", edits.title, { edits = edits.copy(title = it) })
+            Spacer(Modifier.height(10.dp))
+            FormField("Price text", edits.priceText, { edits = edits.copy(priceText = it) })
+            Spacer(Modifier.height(10.dp))
+            FormField("Badge text", edits.badgeText, { edits = edits.copy(badgeText = it) })
+            Spacer(Modifier.height(10.dp))
+            FormField(
+                "Features (comma separated)", edits.features,
+                { edits = edits.copy(features = it) }
+            )
+            Spacer(Modifier.height(10.dp))
+            FormField("Phone", edits.phone, { edits = edits.copy(phone = it) },
+                keyboardType = androidx.compose.ui.text.input.KeyboardType.Phone)
+            Spacer(Modifier.height(10.dp))
+            FormField("Website", edits.website, { edits = edits.copy(website = it) })
+            Spacer(Modifier.height(10.dp))
+            FormField("Slogan", edits.slogan, { edits = edits.copy(slogan = it) })
+            Spacer(Modifier.height(10.dp))
+            OutlinedButton(
+                onClick = { edits = ShareEdits() },
+                modifier = Modifier.fillMaxWidth().height(48.dp)
+            ) { Text("Reset to product data", fontWeight = FontWeight.Bold) }
+        }
+        Spacer(Modifier.height(14.dp))
         Button(
-            onClick = { onShare(selected, preview) },
+            onClick = { onShare(selected, preview, edits) },
             modifier = Modifier.fillMaxWidth().height(56.dp),
             shape = RoundedCornerShape(16.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = WhatsAppGreen, contentColor = Color.White)
+            colors = ButtonDefaults.buttonColors(
+                containerColor = WhatsAppGreen, contentColor = Color.White)
         ) {
             Icon(Icons.Filled.Chat, contentDescription = null, modifier = Modifier.size(22.dp))
             Spacer(Modifier.width(10.dp))
@@ -738,6 +1148,7 @@ fun ShareTemplatePicker(
         }
     }
 }
+
 
 @Composable
 fun ProductWhatsAppShareButton(p: JSONObject) {
@@ -785,9 +1196,9 @@ fun ProductWhatsAppShareButton(p: JSONObject) {
                         mainPhoto = loaded.first,
                         variantPhotos = loaded.second,
                         logo = loaded.third,
-                        onShare = { template, bitmap ->
+                        onShare = { template, bitmap, edits ->
                             showPicker = false
-                            shareProductOnWhatsApp(context, p, template, bitmap)
+                            shareProductOnWhatsApp(context, p, template, bitmap, edits)
                         },
                         onDismiss = { showPicker = false }
                     )

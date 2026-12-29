@@ -599,7 +599,7 @@ class ScreenshotTest {
     fun shareTemplatePicker() {
         composeRule.setContent {
             Shell("Share Template", "products", back = true) {
-                ShareTemplatePicker(shareDoc(), null, listOf(null, null, null), null, onShare = { _, _ -> }, onDismiss = {})
+                ShareTemplatePicker(shareDoc(), null, listOf(null, null, null), null, onShare = { _, _, _ -> }, onDismiss = {})
             }
         }
         waitText("Choose share template")
@@ -1314,6 +1314,153 @@ class ScreenshotTest {
         waitText("118,500")
         waitText("Convert to Sale")
         capture("68-quotation-detail")
+    }
+
+
+    @Test
+    fun shareTemplatesContactSheet() {
+        val doc = shareDoc()
+        val templates = ShareTemplate.values()
+        val cols = 4
+        val thumbW = 360
+        val rows = (templates.size + cols - 1) / cols
+        val cellH = 470
+        val sheet = android.graphics.Bitmap.createBitmap(
+            cols * thumbW, rows * cellH, android.graphics.Bitmap.Config.ARGB_8888
+        )
+        val canvas = android.graphics.Canvas(sheet)
+        canvas.drawColor(android.graphics.Color.rgb(238, 242, 248))
+        val labelPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = 30f; isFakeBoldText = true
+            color = android.graphics.Color.rgb(16, 28, 52)
+        }
+        templates.forEachIndexed { i, template ->
+            val card = renderProductShareCard(
+                doc, null, listOf(null, null, null), null, template, scale = 0.32f
+            )
+            val x = (i % cols) * thumbW + 8f
+            val y = (i / cols) * cellH + 8f
+            canvas.drawBitmap(card, x, y, null)
+            canvas.drawText(
+                "${i + 1}. ${template.label}", x + 4f,
+                y + card.height + 38f, labelPaint
+            )
+        }
+        composeRule.setContent {
+            Shell("Share Templates", "products", back = true) {
+                androidx.compose.foundation.Image(
+                    bitmap = sheet.asImageBitmap(),
+                    contentDescription = "All share templates",
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = androidx.compose.ui.layout.ContentScale.Fit
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        capture("69-share-templates-contact-sheet")
+    }
+
+    @Test
+    fun shareTemplateColourAndEdit() {
+        composeRule.setContent {
+            Shell("Share Template", "products", back = true) {
+                ShareTemplatePicker(
+                    shareDoc(), null, listOf(null, null, null), null,
+                    onShare = { _, _, _ -> }, onDismiss = {}
+                )
+            }
+        }
+        waitText("Choose share template")
+        composeRule.onNodeWithText("Edit card details").performScrollTo().performClick()
+        waitText("Reset to product data")
+        capture("70-share-template-colour-edit")
+    }
+
+    @Test
+    fun shareTemplateSplitShowcase() {
+        shareTemplateShot(ShareTemplate.SplitShowcase, "71-share-template-split")
+    }
+
+    @Test
+    fun shareTemplateCircleSpotlight() {
+        shareTemplateShot(ShareTemplate.CircleSpotlight, "72-share-template-circle")
+    }
+
+    @Test
+    fun shareTemplateBoldPoster() {
+        shareTemplateShot(ShareTemplate.BoldPoster, "73-share-template-bold")
+    }
+
+    @Test
+    fun shareTemplateMagazineCover() {
+        shareTemplateShot(ShareTemplate.MagazineCover, "74-share-template-magazine")
+    }
+
+    private fun fakeReceipt() = Receipt(
+        invoiceNo = "INV-20261230-7574",
+        dateText = "30 Dec 2026, 04:30 AM",
+        customerName = "Walking Customer",
+        items = listOf(
+            ReceiptItem(
+                name = "Ant", qty = 1.0, unitPrice = 500.0, total = 500.0,
+                serial = "6963289566893", batchText = "Batch INIT-63-20261229"
+            )
+        ),
+        subtotal = 500.0, total = 500.0, paid = 500.0, due = 0.0,
+        storeName = "Anysoft Technologies",
+        storeAddress = "Blue Water Complex, Mawanella",
+        storePhone = "+94 75 456 7774",
+        payments = listOf(ReceiptPayment(method = "1", amount = 500.0))
+    )
+
+    private fun invoicePreviewShot(paper: String, withLogo: Boolean, name: String) {
+        val logo = if (withLogo) {
+            android.graphics.Bitmap.createBitmap(
+                360, 120, android.graphics.Bitmap.Config.ARGB_8888
+            ).apply {
+                val c = android.graphics.Canvas(this)
+                c.drawColor(android.graphics.Color.rgb(11, 87, 208))
+                val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                    textSize = 52f; isFakeBoldText = true
+                    color = android.graphics.Color.WHITE
+                }
+                c.drawText("ANYSOFT", 52f, 78f, paint)
+            }
+        } else null
+        composeRule.setContent {
+            Shell("Invoice Preview", "sales", back = true) {
+                androidx.compose.foundation.layout.Column(
+                    Modifier.padding(16.dp)
+                ) {
+                    ReceiptPreviewCard(
+                        fakeReceipt(), logoOverride = logo, paperOverride = paper
+                    )
+                }
+            }
+        }
+        waitText("58mm")
+        waitText("PAID IN FULL")
+        capture(name)
+    }
+
+    @Test
+    fun invoicePreview58NoLogo() {
+        invoicePreviewShot("58mm", false, "75-invoice-preview-58mm-no-logo")
+    }
+
+    @Test
+    fun invoicePreview80NoLogo() {
+        invoicePreviewShot("80mm", false, "76-invoice-preview-80mm-no-logo")
+    }
+
+    @Test
+    fun invoicePreviewA4NoLogo() {
+        invoicePreviewShot("A4", false, "77-invoice-preview-a4-no-logo")
+    }
+
+    @Test
+    fun invoicePreview80WithLogo() {
+        invoicePreviewShot("80mm", true, "78-invoice-preview-80mm-logo")
     }
 
     private fun fakeResponse(path: String, method: String = "GET"): Any? {

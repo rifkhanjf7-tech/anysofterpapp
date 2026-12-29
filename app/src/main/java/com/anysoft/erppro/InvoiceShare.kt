@@ -284,7 +284,7 @@ private fun wrapText(text: String, paint: Paint, maxWidth: Float): List<String> 
     return lines
 }
 
-private fun qrBitmap(text: String, size: Int): Bitmap? = try {
+fun qrBitmap(text: String, size: Int): Bitmap? = try {
     val matrix = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, size, size)
     Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888).apply {
         for (x in 0 until size) for (y in 0 until size) {

@@ -501,9 +501,9 @@ object Printer {
         }
     }
 
-    fun receiptLines(r: Receipt): List<ReceiptLine> {
+    fun receiptLines(r: Receipt, widthOverride: Int? = null): List<ReceiptLine> {
         val cfg = r.settings
-        val width = cfg.thermalWidth // 58mm = 32, 80mm/A4 = 48 chars
+        val width = widthOverride ?: cfg.thermalWidth // 58mm = 32, 80mm = 48, A4 preview = 64
         val bigWidth = width / 2
         val lines = mutableListOf<ReceiptLine>()
         fun add(text: String, bold: Boolean = false, big: Boolean = false, centered: Boolean = false) {
@@ -727,7 +727,13 @@ object Printer {
         return out.toByteArray()
     }
 
-    fun buildReceiptBytes(r: Receipt, logo: Bitmap? = null): ByteArray {
+    fun buildReceiptBytes(receipt: Receipt, logo: Bitmap? = null): ByteArray {
+        // Respect the paper size chosen on the invoice preview (58/80/A4);
+        // A4 sent to a thermal printer uses the 80mm layout.
+        val chosen = Prefs.invoicePaper?.takeIf { it in invoicePaperSizes }
+        val r = if (chosen != null) {
+            receipt.copy(settings = receipt.settings.copy(paperSize = chosen))
+        } else receipt
         val esc = "\u001B"
         val gs = "\u001D"
         val out = java.io.ByteArrayOutputStream()

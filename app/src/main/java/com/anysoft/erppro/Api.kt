@@ -91,6 +91,19 @@ object Prefs {
             sp.edit().putBoolean("remember", value).commit()
         }
 
+    /** Invoice preview paper choice (58mm/80mm/A4); null = use the
+     *  Invoice Settings default. */
+    var invoicePaper: String?
+        get() = try { plain.getString("invoice_paper", null) } catch (e: Exception) { null }
+        set(value) {
+            try {
+                plain.edit().apply {
+                    if (value == null) remove("invoice_paper")
+                    else putString("invoice_paper", value)
+                }.commit()
+            } catch (e: Exception) { }
+        }
+
     var savedUsername: String?
         get() = sp.getString("username", null)
         set(value) {
