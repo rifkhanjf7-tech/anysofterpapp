@@ -45,7 +45,15 @@ import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material.icons.filled.Store
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -67,6 +75,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -94,6 +104,8 @@ fun DashboardScreen(
     var error by remember { mutableStateOf<String?>(null) }
     var unread by remember { mutableStateOf(Prefs.notifLastUnread) }
     var chartRange by remember { mutableStateOf("Week") }
+    var showUserMenu by remember { mutableStateOf(false) }
+    var showChangePassword by remember { mutableStateOf(false) }
     val user = Prefs.user()
     val scope = rememberCoroutineScope()
 
@@ -158,35 +170,47 @@ fun DashboardScreen(
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
+                            // Outer padding box: badge sits inside bounds,
+                            // never clipped at the circle edge.
                             Box(
-                                Modifier.size(46.dp)
-                                    .shadow(6.dp, CircleShape)
-                                    .background(Color.White, CircleShape)
-                                    .clickable { onOpenNotifications() },
+                                Modifier.size(56.dp).clickable { onOpenNotifications() },
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(
-                                    Icons.Filled.Notifications, "Notifications",
-                                    tint = Navy, modifier = Modifier.size(24.dp)
-                                )
+                                Box(
+                                    Modifier.size(46.dp)
+                                        .shadow(6.dp, CircleShape)
+                                        .background(Color.White, CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        Icons.Filled.Notifications, "Notifications",
+                                        tint = Navy, modifier = Modifier.size(24.dp)
+                                    )
+                                }
                                 if (unread > 0) {
                                     Box(
-                                        Modifier.align(Alignment.TopEnd).offset(x = 2.dp, y = (-2).dp)
-                                            .background(Color(0xFFFF2D55), CircleShape)
-                                            .padding(horizontal = 5.dp, vertical = 1.dp)
+                                        Modifier.align(Alignment.TopEnd)
+                                            .offset(x = (-2).dp, y = 2.dp)
+                                            .background(Color(0xFFFF2D55), RoundedCornerShape(10.dp))
+                                            .border(2.dp, Color.White, RoundedCornerShape(10.dp))
+                                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                                        contentAlignment = Alignment.Center
                                     ) {
                                         Text(
                                             if (unread > 99) "99+" else "$unread",
-                                            color = Color.White, fontSize = 10.sp,
-                                            fontWeight = FontWeight.Bold
+                                            color = Color.White, fontSize = 11.sp,
+                                            lineHeight = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1, softWrap = false
                                         )
                                     }
                                 }
                             }
-                            Spacer(Modifier.width(10.dp))
+                            Spacer(Modifier.width(4.dp))
                             Box(
                                 Modifier.size(46.dp).clip(CircleShape)
-                                    .background(Brush.linearGradient(listOf(Blue, Violet))),
+                                    .background(Brush.linearGradient(listOf(Blue, Violet)))
+                                    .clickable { showUserMenu = true },
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
@@ -473,6 +497,174 @@ fun DashboardScreen(
             }
         }
     }
+
+    if (showUserMenu) {
+        UserMenuDialog(
+            username = user?.s("username") ?: "",
+            role = user?.s("role_name") ?: user?.s("role") ?: "",
+            store = user?.s("store_name") ?: user?.s("company_name") ?: "",
+            onDismiss = { showUserMenu = false },
+            onChangePassword = {
+                showUserMenu = false
+                showChangePassword = true
+            }
+        )
+    }
+    if (showChangePassword) {
+        ChangePasswordDialog(onDismiss = { showChangePassword = false })
+    }
+}
+
+/** User menu from avatar tap — every user incl. admin. */
+@Composable
+fun UserMenuDialog(
+    username: String,
+    role: String,
+    store: String,
+    onDismiss: () -> Unit,
+    onChangePassword: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier.size(44.dp).clip(CircleShape)
+                        .background(Brush.linearGradient(listOf(Blue, Violet))),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        username.firstOrNull()?.uppercase() ?: "A",
+                        color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Column {
+                    Text(username.ifBlank { "User" }, fontWeight = FontWeight.ExtraBold, color = Navy)
+                    if (role.isNotBlank()) Text(role, color = Grey, fontSize = 13.sp)
+                    if (store.isNotBlank()) Text(store, color = Grey, fontSize = 12.sp)
+                }
+            }
+        },
+        text = {
+            Column {
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xFFF2F6FF))
+                        .clickable { onChangePassword() }
+                        .padding(horizontal = 14.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Filled.Lock, null, tint = Violet, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Change Password", fontWeight = FontWeight.Bold, color = Navy)
+                        Text("Current password + new password", color = Grey, fontSize = 12.sp)
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Filled.Person, null, tint = Grey, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        "Profile: $username" + if (role.isNotBlank()) " ($role)" else "",
+                        color = Grey, fontSize = 13.sp
+                    )
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Close") }
+        }
+    )
+}
+
+/** Change own password: current + new + confirm. Stays logged in. */
+@Composable
+fun ChangePasswordDialog(onDismiss: () -> Unit) {
+    var current by remember { mutableStateOf("") }
+    var newPw by remember { mutableStateOf("") }
+    var confirm by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    var done by remember { mutableStateOf<String?>(null) }
+    var saving by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Change Password", fontWeight = FontWeight.ExtraBold, color = Navy) },
+        text = {
+            Column {
+                @Composable
+                fun pwField(
+                    label: String, value: String, onChange: (String) -> Unit
+                ) {
+                    OutlinedTextField(
+                        value = value,
+                        onValueChange = { onChange(it); error = null },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text(label) },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                    Spacer(Modifier.height(10.dp))
+                }
+                pwField("Current password", current) { current = it }
+                pwField("New password (min 6 characters)", newPw) { newPw = it }
+                pwField("Confirm new password", confirm) { confirm = it }
+                if (error != null) {
+                    Text(error!!, color = Red, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
+                if (done != null) {
+                    Text(done!!, color = Green, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = !saving,
+                onClick = {
+                    when {
+                        current.isEmpty() -> error = "Enter current password"
+                        newPw.length < 6 -> error = "New password must be at least 6 characters"
+                        newPw != confirm -> error = "New password and confirm do not match"
+                        newPw == current -> error = "New password must be different"
+                        else -> {
+                            saving = true; error = null
+                            scope.launch {
+                                try {
+                                    val body = JSONObject()
+                                        .put("current_password", current)
+                                        .put("new_password", newPw)
+                                    val resp = Api.postRoute(
+                                        "auth/change-password", body
+                                    ) as JSONObject
+                                    done = resp.s("message")
+                                        ?: "Password changed. You stay logged in."
+                                    current = ""; newPw = ""; confirm = ""
+                                } catch (e: Exception) {
+                                    error = e.message ?: "Could not change password"
+                                } finally {
+                                    saving = false
+                                }
+                            }
+                        }
+                    }
+                },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Violet, contentColor = Color.White
+                )
+            ) { Text(if (saving) "Saving..." else "Change Password", fontWeight = FontWeight.Bold) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Close") }
+        }
+    )
 }
 
 @Composable

@@ -352,6 +352,18 @@ fun OrderDetailScreen(isPurchase: Boolean, orderId: Int, onDeleted: () -> Unit =
                                 doc = { invoiceDocFromSale(o) }
                             )
                         }
+                        item {
+                            SmsReceiptButton(
+                                saleId = o.i("id"),
+                                phone = whatsAppPhoneOf(
+                                    o.s("whatsapp_phone"),
+                                    o.s("customer_phone"),
+                                    o.s("phone"),
+                                    o.optJSONObject("customer")?.s("phone")
+                                ),
+                                smsEnabled = o.b("sms_enabled")
+                            )
+                        }
                         item { SectionTitle("Invoice preview") }
                         item { ReceiptPreviewCard(receiptFromSale(o)) }
                     }

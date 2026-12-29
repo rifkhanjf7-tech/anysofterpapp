@@ -1260,6 +1260,47 @@ class ScreenshotTest {
         NotifTap.openList = false
     }
 
+    @Test
+    fun userMenuChangePassword() {
+        composeRule.setContent {
+            Shell("Dashboard", "home") {
+                UserMenuDialog(
+                    username = "admin", role = "Admin", store = "Anysoft Technologies",
+                    onDismiss = {}, onChangePassword = {}
+                )
+            }
+        }
+        waitText("Change Password")
+        capture("65-user-menu", dialog = true)
+    }
+
+    @Test
+    fun changePasswordForm() {
+        composeRule.setContent {
+            Shell("Dashboard", "home") { ChangePasswordDialog(onDismiss = {}) }
+        }
+        waitText("Current password")
+        capture("66-change-password", dialog = true)
+    }
+
+    @Test
+    fun smsReceiptButtonNotConfigured() {
+        composeRule.setContent {
+            Shell("Sale Details", "sales", back = true) {
+                androidx.compose.foundation.layout.Column(
+                    androidx.compose.ui.Modifier.padding(16.dp)
+                ) {
+                    SmsReceiptButton(
+                        saleId = 7574, phone = "0771234567", smsEnabled = false
+                    )
+                }
+            }
+        }
+        waitText("Send receipt by SMS")
+        waitText("SMS API not configured")
+        capture("67-sms-button")
+    }
+
     private fun fakeResponse(path: String, method: String = "GET"): Any? {
         val route = path.substringAfter("route=", path).substringBefore("&")
         return when {

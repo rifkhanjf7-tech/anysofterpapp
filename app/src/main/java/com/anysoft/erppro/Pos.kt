@@ -2040,6 +2040,18 @@ fun PosScreen() {
                 }
             )
             Spacer(Modifier.height(10.dp))
+            SmsReceiptButton(
+                saleId = success?.i("id") ?: 0,
+                phone = whatsAppPhoneOf(
+                    success?.s("whatsapp_phone"),
+                    success?.s("customer_phone"),
+                    success?.s("phone"),
+                    customerPhone,
+                    walkingPhone
+                ),
+                smsEnabled = success?.b("sms_enabled") ?: false
+            )
+            Spacer(Modifier.height(10.dp))
             OutlinedButton(
                 onClick = { showPreview = true },
                 enabled = lastReceipt != null,

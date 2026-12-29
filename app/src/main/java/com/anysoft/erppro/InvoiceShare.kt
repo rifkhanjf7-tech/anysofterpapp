@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Sms
 import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -43,6 +44,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -898,4 +900,123 @@ fun WhatsAppInvoiceDialog(
             TextButton(onClick = onDismiss) { Text("Cancel") }
         }
     )
+}
+
+
+/**
+ * SMS receipt button next to WhatsApp. Server sends via SMS gateway
+ * configured in Web Store Settings; until user gives API details the
+ * button clearly says "SMS API not configured" and sends nothing.
+ */
+@Composable
+fun SmsReceiptButton(
+    saleId: Int,
+    phone: String?,
+    smsEnabled: Boolean,
+    modifier: Modifier = Modifier
+) {
+    var showDialog by remember { mutableStateOf(false) }
+    var sending by remember { mutableStateOf(false) }
+    var result by remember { mutableStateOf<String?>(null) }
+    var resultError by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    Column(modifier) {
+        Button(
+            onClick = { showDialog = true },
+            enabled = !sending,
+            modifier = Modifier.fillMaxWidth().height(50.dp),
+            shape = RoundedCornerShape(14.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = Color(0xFF7C3AED), contentColor = Color.White
+            )
+        ) {
+            Icon(Icons.Filled.Sms, contentDescription = null, modifier = Modifier.size(19.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(
+                if (sending) "Sending SMS..." else "Send receipt by SMS",
+                fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 1, softWrap = false
+            )
+        }
+        if (!smsEnabled) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "SMS API not configured — add SMS API details in Web Store Settings.",
+                color = Grey, fontSize = 12.sp
+            )
+        }
+        if (result != null) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                result!!,
+                color = if (resultError) Red else Green,
+                fontSize = 13.sp, fontWeight = FontWeight.SemiBold
+            )
+        }
+    }
+    if (showDialog) {
+        var phoneText by remember {
+            mutableStateOf(normalizeWhatsAppPhone(phone)?.let { "+$it" } ?: (phone ?: ""))
+        }
+        AlertDialog(
+            onDismissRequest = { showDialog = false },
+            title = { Text("Send receipt by SMS") },
+            text = {
+                Column {
+                    if (!smsEnabled) {
+                        Text(
+                            "SMS API not configured. SMS API details Web Store " +
+                                "Settings-la add panna piragu SMS send aagum.",
+                            color = Red, fontSize = 13.sp, fontWeight = FontWeight.SemiBold
+                        )
+                        Spacer(Modifier.height(10.dp))
+                    }
+                    OutlinedTextField(
+                        value = phoneText,
+                        onValueChange = { phoneText = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("SMS number") },
+                        placeholder = { Text("07X XXX XXXX") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDialog = false
+                        if (!smsEnabled) {
+                            result = "SMS API not configured — nothing sent."
+                            resultError = true
+                            return@Button
+                        }
+                        sending = true; result = null
+                        scope.launch {
+                            try {
+                                val body = JSONObject()
+                                if (phoneText.isNotBlank()) body.put("phone", phoneText.trim())
+                                val resp = Api.postRoute(
+                                    "sales/$saleId/sms-receipt", body
+                                ) as JSONObject
+                                result = resp.s("message") ?: "SMS receipt sent"
+                                resultError = false
+                            } catch (e: Exception) {
+                                result = e.message ?: "SMS could not be sent"
+                                resultError = true
+                            } finally {
+                                sending = false
+                            }
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFF7C3AED), contentColor = Color.White
+                    )
+                ) { Text("Send SMS", fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
 }
