@@ -1242,6 +1242,24 @@ class ScreenshotTest {
         capture("63-sale-return-settlement")
     }
 
+
+    @Test
+    fun notificationTapDetail() {
+        // Simulate phone-notification tap: pending id set before screen.
+        Prefs.pendingNotifId = 5
+        NotifTap.pendingId = 5
+        NotifTap.openList = true
+        composeRule.setContent {
+            Shell("Notifications", "more", back = true) { NotificationsScreen() }
+        }
+        waitText("Open related")
+        waitText("Walking Customer ordered")
+        capture("64-notification-detail", dialog = true)
+        Prefs.pendingNotifId = 0
+        NotifTap.pendingId = 0
+        NotifTap.openList = false
+    }
+
     private fun fakeResponse(path: String, method: String = "GET"): Any? {
         val route = path.substringAfter("route=", path).substringBefore("&")
         return when {

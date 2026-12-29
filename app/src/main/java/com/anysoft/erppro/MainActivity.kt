@@ -3,6 +3,7 @@
 package com.anysoft.erppro
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -59,9 +60,10 @@ class MainActivity : ComponentActivity() {
         // when a push arrives while the app is killed.
         ensureNotificationChannels(this)
         if (Prefs.notifEnabled) scheduleNotificationWork(this)
-        val pushId = intent?.getStringExtra("notification_id")?.toIntOrNull()
-            ?: intent?.getIntExtra("notification_id", 0) ?: 0
-        if (pushId > 0) Prefs.pendingNotifId = pushId
+        handleNotificationIntent(intent)
+        // Refresh FCM registration on every open (token may have rotated
+        // while the app was closed; stale token = no closed-app push).
+        fetchAndRegisterFcmToken()
         setContent {
             MaterialTheme(
                 colorScheme = lightColorScheme(
@@ -76,6 +78,31 @@ class MainActivity : ComponentActivity() {
                 AppRoot()
             }
         }
+    }
+
+    // App already running (background/foreground) + notification tap:
+    // singleTop delivers here instead of onCreate (v3.9 fix — before,
+    // the tap intent was silently dropped and nothing opened).
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleNotificationIntent(intent)
+    }
+
+    private fun handleNotificationIntent(intent: Intent?) {
+        if (intent == null) return
+        val pushId = intent.getStringExtra("notification_id")?.toIntOrNull()
+            ?: intent.getIntExtra("notification_id", 0)
+        val openList = intent.getBooleanExtra("open_notifications", false) ||
+            intent.getStringExtra("open_notifications") == "1" || pushId > 0
+        if (pushId > 0) {
+            Prefs.pendingNotifId = pushId
+            NotifTap.pendingId = pushId
+            NotifTap.fallbackTitle = intent.getStringExtra("title")
+            NotifTap.fallbackBody = intent.getStringExtra("body")
+            NotifTap.fallbackType = intent.getStringExtra("type")
+        }
+        if (openList) NotifTap.openList = true
     }
 }
 
@@ -218,6 +245,15 @@ private fun MainShell(onLogout: () -> Unit, onChangeServer: () -> Unit) {
         purchaseFormId = null
         quotationId = null
         quotationFormId = null
+    }
+
+    // Notification tap (closed/background/foreground): go straight to
+    // Notifications; the screen opens the detail + marks it read.
+    LaunchedEffect(NotifTap.pendingId, NotifTap.openList) {
+        if (NotifTap.pendingId > 0 || NotifTap.openList || Prefs.pendingNotifId > 0) {
+            clearOverlays()
+            secondary = "notifications"
+        }
     }
 
     fun openTab(key: String) {

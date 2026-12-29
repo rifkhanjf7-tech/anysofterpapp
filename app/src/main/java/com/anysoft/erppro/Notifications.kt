@@ -91,6 +91,20 @@ val NOTIFICATION_TYPES = listOf(
     "daily_summary" to "Daily summary"
 )
 
+/** Tap deep-link state (v3.9): a phone notification tap must open the
+ *  app straight to that notification's detail view — closed, background
+ *  or foreground. MainActivity fills this from the tap intent
+ *  (onCreate + onNewIntent); MainShell switches to Notifications and
+ *  NotificationsScreen opens + marks-read the detail. Prefs.pendingNotifId
+ *  persists it across process death / login. */
+object NotifTap {
+    var pendingId by mutableStateOf(0)
+    var openList by mutableStateOf(false)
+    var fallbackTitle by mutableStateOf<String?>(null)
+    var fallbackBody by mutableStateOf<String?>(null)
+    var fallbackType by mutableStateOf<String?>(null)
+}
+
 fun notificationTypeLabel(type: String): String =
     NOTIFICATION_TYPES.firstOrNull { it.first == type }?.second
         ?: type.replace('_', ' ').replaceFirstChar { it.uppercase() }
@@ -135,7 +149,9 @@ class NotificationWorker(
                         applicationContext,
                         first.s("title") ?: "Anysoft ERP",
                         first.s("message") ?: "$unread unread notification(s)",
-                        unread
+                        unread,
+                        systemId = 2000 + (first.i("id") % 100000),
+                        notificationId = first.i("id")
                     )
                 }
             }
@@ -289,16 +305,46 @@ fun NotificationsScreen(onOpenRelated: (String) -> Unit = {}) {
 
     suspend fun load(first: Boolean = false) {
         try {
-            val data = Api.getRoute("notifications&limit=50") as? JSONObject
+            val data = Api.getRoute("notifications&limit=100") as? JSONObject
             if (data != null) {
                 val newUnread = data.i("unread_count")
                 if (!first && newUnread > unread && Prefs.notifEnabled && Prefs.notifSound) {
                     playNotificationSound()
                 }
                 rows = data.arr("notifications")
-                if (detail == null && Prefs.pendingNotifId > 0) {
-                    detail = rows.firstOrNull { it.i("id") == Prefs.pendingNotifId }
-                    if (detail != null) Prefs.pendingNotifId = 0
+                val pendingId = when {
+                    NotifTap.pendingId > 0 -> NotifTap.pendingId
+                    Prefs.pendingNotifId > 0 -> Prefs.pendingNotifId
+                    else -> 0
+                }
+                if (pendingId > 0) {
+                    val found = rows.firstOrNull { it.i("id") == pendingId }
+                    detail = found ?: JSONObject()
+                        .put("id", pendingId)
+                        .put("title", NotifTap.fallbackTitle ?: "Notification")
+                        .put("message", NotifTap.fallbackBody ?: "")
+                        .put("type", NotifTap.fallbackType ?: "system")
+                        .put("is_read", false)
+                    Prefs.pendingNotifId = 0
+                    NotifTap.pendingId = 0
+                    NotifTap.openList = false
+                    if (found != null && !found.b("is_read")) {
+                        try {
+                            Api.postRoute(
+                                "notifications/read",
+                                JSONObject().put("id", pendingId)
+                            )
+                            val refreshed = Api.getRoute("notifications&limit=100")
+                                as? JSONObject
+                            if (refreshed != null) {
+                                rows = refreshed.arr("notifications")
+                                detail = rows.firstOrNull { it.i("id") == pendingId }
+                                    ?: detail
+                            }
+                        } catch (e: Exception) {
+                            // Detail still shows; read state retries on tap.
+                        }
+                    }
                 }
                 unread = newUnread
                 Prefs.notifLastUnread = newUnread
@@ -317,6 +363,10 @@ fun NotificationsScreen(onOpenRelated: (String) -> Unit = {}) {
             delay(60_000)
             load()
         }
+    }
+    // Tap arrives while app/screen already open (onNewIntent path).
+    LaunchedEffect(NotifTap.pendingId) {
+        if (NotifTap.pendingId > 0) load()
     }
 
     val visible = rows.filter { row ->
@@ -345,7 +395,7 @@ fun NotificationsScreen(onOpenRelated: (String) -> Unit = {}) {
             },
             confirmButton = {
                 Button(onClick = { detail = null; onOpenRelated(type) }, colors = ButtonDefaults.buttonColors(containerColor = Blue)) {
-                    Text("Open")
+                    Text("Open related")
                 }
             },
             dismissButton = { OutlinedButton(onClick = { detail = null }) { Text("Close") } }
@@ -551,6 +601,12 @@ fun NotificationDiagnosticsCard() {
             pm?.isIgnoringBatteryOptimizations(context.packageName) == true
         } else true
     }
+    val backgroundRestricted = remember(refresh) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val am = context.getSystemService(android.app.ActivityManager::class.java)
+            am?.isBackgroundRestricted == true
+        } else false
+    }
     val importanceName = when (channel?.importance) {
         NotificationManager.IMPORTANCE_HIGH -> "High"
         NotificationManager.IMPORTANCE_DEFAULT -> "Default"
@@ -593,6 +649,11 @@ fun NotificationDiagnosticsCard() {
                 "Battery optimisation",
                 if (batteryOk) "Unrestricted" else "Restricted",
                 batteryOk
+            )
+            DiagRow(
+                "Background restricted",
+                if (backgroundRestricted) "YES - push may stop" else "No",
+                !backgroundRestricted
             )
             if (result != null) {
                 Spacer(Modifier.height(6.dp))
@@ -696,11 +757,50 @@ fun NotificationDiagnosticsCard() {
             }
             Spacer(Modifier.height(6.dp))
             Text(
-                "On Honor phones also allow: Settings > Apps > Anysoft " +
-                    "ERP > Battery = Unrestricted, and turn on " +
-                    "“Allow notifications”.",
+                "App closed-la notification varanum-na Honor phone-la: " +
+                    "Settings > Apps > Anysoft ERP > Battery = Unrestricted " +
+                    "(Manage manually: Auto-launch ON, Secondary launch ON, " +
+                    "Run in background ON); Notifications = Allow; app-a " +
+                    "Force stop pannaadhinga, recent-apps-la swipe-close " +
+                    "pannaalum sila MagicOS-la push nikkum. Server test " +
+                    "app close panni paarunga.",
                 color = Grey, fontSize = 12.sp
             )
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedButton(
+                    onClick = {
+                        try {
+                            context.startActivity(
+                                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                    .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        } catch (e: Exception) {
+                            result = "Open phone Settings > Apps > Anysoft ERP > Notifications."
+                        }
+                    },
+                    modifier = Modifier.weight(1f).height(46.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 4.dp)
+                ) { Text("Notif settings", fontWeight = FontWeight.Bold, maxLines = 1, fontSize = 13.sp) }
+                OutlinedButton(
+                    onClick = {
+                        try {
+                            context.startActivity(
+                                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                                    .setData(android.net.Uri.parse("package:" + context.packageName))
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        } catch (e: Exception) {
+                            result = "Open phone Settings > Apps > Anysoft ERP."
+                        }
+                    },
+                    modifier = Modifier.weight(1f).height(46.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 4.dp)
+                ) { Text("App info", fontWeight = FontWeight.Bold, maxLines = 1, fontSize = 13.sp) }
+            }
         }
     }
 }
