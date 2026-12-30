@@ -55,7 +55,7 @@ val invoicePaperSizes = listOf("58mm", "80mm", "A4")
 /** Chars per line per paper: 58mm thermal 32, 80mm thermal 48, A4 page 64. */
 fun paperChars(paper: String): Int = when (paper) {
     "58mm" -> 32
-    "A4" -> 64
+    "A4" -> 60
     else -> 48
 }
 
