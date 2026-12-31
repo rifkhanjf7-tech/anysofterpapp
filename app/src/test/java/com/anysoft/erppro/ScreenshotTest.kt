@@ -782,7 +782,7 @@ class ScreenshotTest {
                     Modifier.padding(16.dp)
                 ) {
                     Text(
-                        "Quick Create Repair Job", fontWeight = FontWeight.Bold,
+                        "Quick Create Service", fontWeight = FontWeight.Bold,
                         fontSize = 20.sp, color = Ink
                     )
                     Spacer(Modifier.size(12.dp))
@@ -795,7 +795,7 @@ class ScreenshotTest {
                 }
             }
         }
-        waitText("Creates the repair job")
+        waitText("Generic service")
         composeRule.onNodeWithTag("repair-customer")
             .performTextInput("Mohamed Rifkhan")
         composeRule.onNodeWithTag("repair-phone")
