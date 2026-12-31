@@ -19,15 +19,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * Update Log (v4.1): web and app share ONE version number.
+ * Update Log (v4.2): web and app share ONE version number.
  * Changelog from the original ERP script to today — keep in sync with
  * web includes/update_log.php ($ERP_CHANGELOG).
  */
-const val ERP_VERSION = "4.1"
+const val ERP_VERSION = "4.2"
 
 data class ChangelogEntry(val version: String, val date: String, val items: List<String>)
 
 val ERP_CHANGELOG = listOf(
+    ChangelogEntry("4.2", "2027-01-01", listOf(
+        "No forced first-time password change — login direct, Change Password optional only (avatar menu)"
+    )),
     ChangelogEntry("4.1", "2027-01-01", listOf(
         "App update system: web dashboard Download Android App button",
         "App checks for new version after login, Download & Install popup",
