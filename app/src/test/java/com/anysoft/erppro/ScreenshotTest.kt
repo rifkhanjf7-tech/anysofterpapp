@@ -191,6 +191,30 @@ class ScreenshotTest {
     }
 
     @Test
+    fun newYearWishPopup() {
+        // Date gate: January 2027 only, once per day.
+        check(shouldShowNewYearWish("2027-01-01", null))
+        check(shouldShowNewYearWish("2027-01-31", "2027-01-30"))
+        check(!shouldShowNewYearWish("2027-01-15", "2027-01-15"))
+        check(!shouldShowNewYearWish("2026-12-31", null))
+        check(!shouldShowNewYearWish("2027-02-01", null))
+        // Force-show the dedicated dialog composable (no date gating).
+        // Fireworks animate forever, so freeze the clock like the
+        // change-password test and advance to a mid-burst frame.
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            Shell(null, "dashboard") {
+                NewYearWishDialog(onDismiss = {})
+            }
+        }
+        composeRule.mainClock.advanceTimeBy(900)
+        waitText("Happy New Year 2027")
+        waitText("Anysoft ERP Suite")
+        waitText("Continue")
+        capture("71-new-year-wish", dialog = true)
+    }
+
+    @Test
     fun dashboard() {
         composeRule.setContent {
             Shell(null, "dashboard") {

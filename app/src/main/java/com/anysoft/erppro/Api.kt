@@ -199,6 +199,19 @@ object Prefs {
         get() = plain.getInt("notif_last_unread", 0)
         set(value) = plain.edit().putInt("notif_last_unread", value).apply()
 
+    /** Last date (yyyy-MM-dd, device local) the New Year 2027 wish popup
+     *  was shown (v4.0); plain prefs, not sensitive. */
+    var newYearWishLastShownDate: String?
+        get() = try { plain.getString("new_year_wish_last_shown", null) } catch (e: Exception) { null }
+        set(value) {
+            try {
+                plain.edit().apply {
+                    if (value == null) remove("new_year_wish_last_shown")
+                    else putString("new_year_wish_last_shown", value)
+                }.commit()
+            } catch (e: Exception) { }
+        }
+
     var printerName: String?
         get() = plain.getString("printer_name", null)
         set(value) = plain.edit().apply {
