@@ -68,13 +68,15 @@ private suspend fun fetchCentral(): JSONObject? = withContext(Dispatchers.IO) {
 }
 
 suspend fun checkAppUpdate(): AppUpdateInfo? {
-    // 1) The store's own server (app-api route app/version, public).
+    // 1) ONE common central version file for every store:
+    //    https://erp.anysoft.lk/app-version.json
+    fetchCentral()?.let { parseAppUpdate(it)?.let { info -> return info } }
+    // 2) Fallback: the store's own server (app-api route app/version).
     try {
         val data = Api.getRoute("app/version")
         if (data is JSONObject) parseAppUpdate(data)?.let { return it }
-    } catch (e: Exception) { /* older server: fall through to central */ }
-    // 2) Central Anysoft version file.
-    return fetchCentral()?.let { parseAppUpdate(it) }
+    } catch (e: Exception) { /* older server / offline */ }
+    return null
 }
 
 @Composable
