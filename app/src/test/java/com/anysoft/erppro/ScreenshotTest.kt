@@ -215,6 +215,23 @@ class ScreenshotTest {
     }
 
     @Test
+    fun appUpdatePopup() {
+        check(shouldShowAppUpdate("2027-01-01", null))
+        check(!shouldShowAppUpdate("2027-01-01", "2027-01-01"))
+        composeRule.setContent {
+            Shell(null, "dashboard") {
+                AppUpdateDialog(
+                    info = AppUpdateInfo("4.2", 33, CENTRAL_APK_URL, "Faster POS and fixes."),
+                    onLater = {}
+                )
+            }
+        }
+        waitText("Update available")
+        waitText("Download & Install")
+        capture("72-app-update", dialog = true)
+    }
+
+    @Test
     fun dashboard() {
         composeRule.setContent {
             Shell(null, "dashboard") {

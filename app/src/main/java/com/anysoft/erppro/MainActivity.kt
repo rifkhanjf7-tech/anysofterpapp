@@ -464,4 +464,6 @@ private fun MainShell(onLogout: () -> Unit, onChangeServer: () -> Unit) {
     // v4.0: Happy New Year 2027 wish, once per day after login during
     // 2027-01-01..2027-01-31 only (gate handles date + last-shown).
     NewYearWishGate()
+    // v4.1: check for a newer app version after login (once/day popup).
+    AppUpdateGate()
 }

@@ -212,6 +212,18 @@ object Prefs {
             } catch (e: Exception) { }
         }
 
+    /** Last date the app-update popup was shown/dismissed (v4.1). */
+    var appUpdateLastShownDate: String?
+        get() = try { plain.getString("app_update_last_shown", null) } catch (e: Exception) { null }
+        set(value) {
+            try {
+                plain.edit().apply {
+                    if (value == null) remove("app_update_last_shown")
+                    else putString("app_update_last_shown", value)
+                }.apply()
+            } catch (e: Exception) { }
+        }
+
     var printerName: String?
         get() = plain.getString("printer_name", null)
         set(value) = plain.edit().apply {

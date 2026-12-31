@@ -21,14 +21,36 @@ jobs:
       - name: Accept SDK licenses
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
 
-      - name: Build debug APK
-        run: ./gradlew assembleDebug --stacktrace
+      # Persistent release keystore from secrets: SAME key every build,
+      # so new versions install over old ones (v4.1 fix).
+      - name: Decode release keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/anysoft-erp-release.keystore"
+          chmod 600 "$RUNNER_TEMP/anysoft-erp-release.keystore"
+
+      - name: Build release APK (signed)
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          export KEYSTORE_PATH="$RUNNER_TEMP/anysoft-erp-release.keystore"
+          ./gradlew assembleRelease --stacktrace
+
+      - name: Verify signing certificate fingerprint
+        run: |
+          APK=$(find app/build/outputs/apk/release -name '*.apk' | head -1)
+          echo "APK: $APK"
+          "$ANDROID_HOME/build-tools/$(ls $ANDROID_HOME/build-tools | sort -V | tail -1)/apksigner" verify --print-certs "$APK" | grep -i "SHA-256" || true
+          cp "$APK" app/build/outputs/apk/release/anysoft-erp-native-release.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: anysoft-erp-native-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: anysoft-erp-native-release-apk
+          path: app/build/outputs/apk/release/anysoft-erp-native-release.apk
 
       - name: Screenshot tests (Roborazzi)
         run: ./gradlew recordRoborazziDebug --stacktrace
