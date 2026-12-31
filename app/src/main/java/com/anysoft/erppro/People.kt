@@ -505,14 +505,13 @@ fun MoreScreen(
                     KeyValue("Server", Prefs.server)
                     user?.s("username")?.let { KeyValue("Username", it) }
                     user?.s("role")?.let { KeyValue("Role", it) }
-                    KeyValue("App version", "3.7")
+                    KeyValue("App version", BuildConfig.VERSION_NAME)
                 }
             }
         }
         item {
             AppCard {
                 Column {
-                    MoreRow(Icons.Filled.Dns, "Change server", "Connect to a different ERP server") { onChangeServer() }
                     MoreRow(Icons.Filled.Logout, "Logout", "Sign out of this account", tint = Red) { onLogout() }
                 }
             }

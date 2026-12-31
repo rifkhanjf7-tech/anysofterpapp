@@ -23,11 +23,15 @@ import androidx.compose.ui.unit.sp
  * Changelog from the original ERP script to today — keep in sync with
  * web includes/update_log.php ($ERP_CHANGELOG).
  */
-const val ERP_VERSION = "4.4"
+val ERP_VERSION: String get() = BuildConfig.VERSION_NAME
 
 data class ChangelogEntry(val version: String, val date: String, val items: List<String>)
 
 val ERP_CHANGELOG = listOf(
+    ChangelogEntry("4.5", "2027-01-01", listOf(
+        "App version display fixed: More/Settings show actual installed version (was hardcoded 3.7)",
+        "Change server removed from More and Settings"
+    )),
     ChangelogEntry("4.4", "2027-01-01", listOf(
         "Compulsory app update: no Later, cannot dismiss — only Download & Install"
     )),

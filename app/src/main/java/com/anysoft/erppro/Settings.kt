@@ -233,7 +233,7 @@ fun SettingsScreen(onChangeServer: () -> Unit, onLogout: () -> Unit) {
                     user?.s("username")?.let { KeyValue("Username", it) }
                     user?.s("role")?.let { KeyValue("Role", it) }
                     user?.s("store_name")?.let { KeyValue("Store", it) }
-                    KeyValue("App version", "3.8")
+                    KeyValue("App version", BuildConfig.VERSION_NAME)
                 }
             }
         }
@@ -245,10 +245,6 @@ fun SettingsScreen(onChangeServer: () -> Unit, onLogout: () -> Unit) {
                     modifier = Modifier.fillMaxWidth().height(48.dp)
                 ) { Text("Update Log  ·  v$ERP_VERSION", fontWeight = FontWeight.Bold) }
                 if (showUpdateLog) UpdateLogDialog(onDismiss = { showUpdateLog = false })
-                OutlinedButton(
-                    onClick = onChangeServer,
-                    modifier = Modifier.fillMaxWidth().height(48.dp)
-                ) { Text("Change server", fontWeight = FontWeight.Bold) }
                 Button(
                     onClick = onLogout,
                     modifier = Modifier.fillMaxWidth().height(48.dp),

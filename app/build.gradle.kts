@@ -13,8 +13,8 @@ android {
         applicationId = "com.anysoft.erppro"
         minSdk = 24
         targetSdk = 34
-        versionCode = 35
-        versionName = "4.4"
+        versionCode = 36
+        versionName = "4.5"
     }
 
     // Persistent release signing (v4.1): every build signed with the SAME
@@ -58,6 +58,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     composeOptions {

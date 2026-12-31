@@ -33,9 +33,9 @@ import java.io.File
 import okhttp3.Request
 import org.json.JSONObject
 
-/** Current build; keep in sync with versionCode/versionName in build.gradle.kts. */
-const val APP_VERSION_CODE = 35
-const val APP_VERSION_NAME = "4.4"
+/** Current build from Gradle versionCode/versionName — never hardcode. */
+val APP_VERSION_CODE: Int get() = BuildConfig.VERSION_CODE
+val APP_VERSION_NAME: String get() = BuildConfig.VERSION_NAME
 const val CENTRAL_VERSION_URL = "https://erp.anysoft.lk/app-version.json"
 const val CENTRAL_APK_URL = "https://erp.anysoft.lk/ERP-app.apk"
 
