@@ -29,7 +29,8 @@ data class ChangelogEntry(val version: String, val date: String, val items: List
 
 val ERP_CHANGELOG = listOf(
     ChangelogEntry("4.2", "2027-01-01", listOf(
-        "No forced first-time password change — login direct, Change Password optional only (avatar menu)"
+        "No forced first-time password change — login direct, Change Password optional only (avatar menu)",
+        "Login redesign: Store Name on top (erp.anysoft.lk/<storename>/), no Change Server, Anysoft logo without outer round"
     )),
     ChangelogEntry("4.1", "2027-01-01", listOf(
         "App update system: web dashboard Download Android App button",

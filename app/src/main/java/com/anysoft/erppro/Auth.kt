@@ -69,21 +69,14 @@ private fun AuthShell(title: String, subtitle: String, content: @Composable () -
             .padding(20.dp),
         verticalArrangement = Arrangement.Center
     ) {
-        val userLogo = Prefs.user()?.s("logo_url")
-        if (!userLogo.isNullOrBlank()) {
-            NetworkImageFill(
-                if (userLogo.startsWith("http")) userLogo
-                else Prefs.server.trimEnd('/') + "/" + userLogo.trimStart('/'),
-                Modifier.size(104.dp)
-                    .background(Color.White, androidx.compose.foundation.shape.CircleShape)
-                    .align(Alignment.CenterHorizontally)
-            )
-        } else Image(
-            painter = painterResource(R.drawable.anysoft_erp_logo),
-            contentDescription = "Anysoft ERP logo",
-            modifier = Modifier.size(104.dp)
-                .clip(androidx.compose.foundation.shape.CircleShape)
-                .background(Color.White, androidx.compose.foundation.shape.CircleShape)
+        // Anysoft blue logo WITHOUT outer round ring, on a white card.
+        Image(
+            painter = painterResource(R.drawable.anysoft_blue_logo),
+            contentDescription = "Anysoft logo",
+            modifier = Modifier.width(220.dp).height(110.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(Color.White, RoundedCornerShape(18.dp))
+                .padding(10.dp)
                 .align(Alignment.CenterHorizontally)
         )
         Spacer(Modifier.height(16.dp))
@@ -188,7 +181,14 @@ fun ServerScreen(onSaved: () -> Unit, onBack: (() -> Unit)? = null) {
 }
 
 @Composable
-fun LoginScreen(onLoggedIn: () -> Unit, onChangeServer: () -> Unit) {
+fun LoginScreen(onLoggedIn: () -> Unit, onChangeServer: () -> Unit = {}) {
+    // Store Name maps to https://erp.anysoft.lk/<storename>/ — no Change Server.
+    var storeName by remember {
+        mutableStateOf(
+            Prefs.server.trimEnd('/').substringAfter("erp.anysoft.lk/", "")
+                .substringBefore('/').ifBlank { "demo" }
+        )
+    }
     var username by remember { mutableStateOf(Prefs.savedUsername ?: "") }
     var rememberLogin by remember { mutableStateOf(Prefs.rememberLogin) }
     var password by remember { mutableStateOf("") }
@@ -198,6 +198,12 @@ fun LoginScreen(onLoggedIn: () -> Unit, onChangeServer: () -> Unit) {
     val scope = rememberCoroutineScope()
 
     fun doLogin() {
+        val store = storeName.trim().lowercase()
+        if (!store.matches(Regex("[a-z0-9][a-z0-9_-]*"))) {
+            error = "Enter your store name (example: vinta)."
+            return
+        }
+        Prefs.server = "https://erp.anysoft.lk/$store/"
         if (username.isBlank() || password.isBlank()) {
             error = "Enter your username and password."
             return
@@ -219,6 +225,23 @@ fun LoginScreen(onLoggedIn: () -> Unit, onChangeServer: () -> Unit) {
     }
 
     AuthShell("Welcome back", "Sign in to your ERP account") {
+        OutlinedTextField(
+            value = storeName,
+            onValueChange = { storeName = it.trim() },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("Store Name") },
+            placeholder = { Text("vinta") },
+            leadingIcon = { Icon(Icons.Filled.Dns, contentDescription = null, tint = Grey) },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+            colors = fieldColors()
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            "erp.anysoft.lk/${storeName.trim().lowercase().ifBlank { "storename" }}/",
+            color = Grey, fontSize = 12.sp
+        )
+        Spacer(Modifier.height(12.dp))
         OutlinedTextField(
             value = username,
             onValueChange = { username = it },
@@ -293,16 +316,6 @@ fun LoginScreen(onLoggedIn: () -> Unit, onChangeServer: () -> Unit) {
             } else {
                 Text("Login", fontWeight = FontWeight.Bold, fontSize = 16.sp)
             }
-        }
-        Spacer(Modifier.height(10.dp))
-        Text(
-            "Server: ${Prefs.server}",
-            color = Grey, fontSize = 12.sp,
-            modifier = Modifier.fillMaxWidth(),
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center
-        )
-        TextButton(onClick = onChangeServer, modifier = Modifier.fillMaxWidth()) {
-            Text("Change server", color = Blue)
         }
     }
 }
