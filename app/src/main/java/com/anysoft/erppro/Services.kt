@@ -246,6 +246,9 @@ fun RepairJobCard(
                         lineHeight = 15.sp
                     )
                 }
+            job.s("warranty")?.takeIf { it.isNotBlank() }?.let {
+                Text("Warranty: $it", color = Grey, fontSize = 11.sp, maxLines = 1)
+            }
             Spacer(Modifier.height(6.dp))
             Text(
                 "Total ${rs(repairTotal(job))}" +
@@ -298,7 +301,7 @@ fun QuickCreateRepairDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Quick Create Repair Job", fontWeight = FontWeight.Bold) },
+        title = { Text("Quick Create Service", fontWeight = FontWeight.Bold) },
         text = { QuickCreateRepairContent(onCreated, onDismiss) },
         confirmButton = {},
         dismissButton = {}
@@ -332,19 +335,36 @@ fun QuickCreateRepairContent(
     var staff by remember { mutableStateOf("") }
     var status by remember { mutableStateOf("ready") }
     var notes by remember { mutableStateOf("") }
+    var warranty by remember { mutableStateOf("") }
+    var itemRows by remember { mutableStateOf(listOf("" to "")) }
+    var photoBitmap by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
+    val svcContext = androidx.compose.ui.platform.LocalContext.current
+    val photoLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            photoBitmap = try {
+                svcContext.contentResolver.openInputStream(uri)?.use {
+                    android.graphics.BitmapFactory.decodeStream(it)
+                }
+            } catch (e: Exception) { null }
+        }
+    }
     var error by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val balance = (parseAmount(cost) - parseAmount(advance)).coerceAtLeast(0.0)
+    val itemsTotal = itemRows.sumOf { parseAmount(it.second) }
+    val effectiveCost = if (parseAmount(cost) > 0) parseAmount(cost) else itemsTotal
+    val balance = (effectiveCost - parseAmount(advance)).coerceAtLeast(0.0)
 
     fun save() {
         when {
             customerName.isBlank() -> error = "Enter the customer name."
             customerPhone.isBlank() -> error = "Enter the customer phone number."
             problem.isBlank() -> error = "Enter the problem description."
-            parseAmount(cost) <= 0 -> error = "Enter the repair cost."
+            effectiveCost <= 0 -> error = "Enter service items with price, or the total cost."
             parseAmount(advance) < 0 -> error = "Advance cannot be below Rs. 0."
-            parseAmount(advance) > parseAmount(cost) ->
+            parseAmount(advance) > effectiveCost ->
                 error = "Advance cannot be more than the cost."
             else -> {
                 saving = true
@@ -371,14 +391,32 @@ fun QuickCreateRepairContent(
                             .put("imei_serial", identifier.trim())
                             .put("imei", identifier.trim())
                             .put("problem_description", problem.trim())
-                            .put("cost", parseAmount(cost))
+                            .put("cost", effectiveCost)
                             .put("advance_paid", parseAmount(advance))
                             .put("expected_delivery_date", expectedDate.trim())
                             .put("staff", staff.trim())
                             .put("status", status)
                             .put("notes", notes.trim())
+                            .put("warranty", warranty.trim())
+                            .put("customer_id", existingCustomerId ?: JSONObject.NULL)
+                            .put("device_vehicle", brand.trim())
+                            .put("service_items", org.json.JSONArray().apply {
+                                itemRows.filter { it.first.isNotBlank() || parseAmount(it.second) > 0 }
+                                    .forEach { (n, pr) ->
+                                        put(JSONObject().put("name", n.trim())
+                                            .put("price", parseAmount(pr)))
+                                    }
+                            })
                         val resp = Api.postRoute("pos/repair-jobs", body)
                         val job = objOf(resp, "job", "repair_job", "ticket")
+                        if (repairJobId(job) > 0 && photoBitmap != null) {
+                            try {
+                                Api.uploadImageRoute(
+                                    "pos/repair-jobs/${repairJobId(job)}/photo",
+                                    bitmapJpegBytes(photoBitmap!!), "service.jpg", "image/jpeg"
+                                )
+                            } catch (e: Exception) { /* job created; photo optional */ }
+                        }
                         if (repairJobId(job) <= 0) {
                             error = "Job created, but the server did not return " +
                                 "its ID. Find it in the Services list."
@@ -400,7 +438,7 @@ fun QuickCreateRepairContent(
             .verticalScroll(rememberScrollState())
     ) {
         Text(
-            "Creates the repair job and adds its balance to this bill.",
+            "Generic service (device / vehicle / any item). Creates the service job and adds its balance to this bill.",
             color = Grey, fontSize = 12.sp
         )
         Spacer(Modifier.height(10.dp))
@@ -449,13 +487,13 @@ fun QuickCreateRepairContent(
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Box(Modifier.weight(1f)) {
                 FormField(
-                    "Device brand", brand, { brand = it },
+                    "Item / Vehicle / Device", brand, { brand = it },
                     modifier = Modifier.testTag("repair-brand")
                 )
             }
             Box(Modifier.weight(1f)) {
                 FormField(
-                    "Device model", model, { model = it },
+                    "Model / Details", model, { model = it },
                     modifier = Modifier.testTag("repair-model")
                 )
             }
@@ -467,7 +505,7 @@ fun QuickCreateRepairContent(
         )
         Spacer(Modifier.height(10.dp))
         FormField(
-            "Problem *", problem, { problem = it },
+            "Service / Problem *", problem, { problem = it },
             modifier = Modifier.testTag("repair-problem")
         )
         Spacer(Modifier.height(10.dp))
@@ -518,11 +556,60 @@ fun QuickCreateRepairContent(
             }
         }
         Spacer(Modifier.height(10.dp))
+        Text("Service Items + Price", fontWeight = FontWeight.SemiBold, color = Ink, fontSize = 14.sp)
+        itemRows.forEachIndexed { idx, (n, pr) ->
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(Modifier.weight(1.4f)) {
+                    FormField("Item / Service", n, { v ->
+                        itemRows = itemRows.toMutableList().also { it[idx] = v to pr }
+                    })
+                }
+                Box(Modifier.weight(1f)) {
+                    AmountField("Price (Rs.)", pr, { v ->
+                        itemRows = itemRows.toMutableList().also { it[idx] = n to v }
+                    })
+                }
+            }
+        }
+        OutlinedButton(
+            onClick = { itemRows = itemRows + ("" to "") },
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("+ Add Item", fontWeight = FontWeight.Bold) }
+        if (itemsTotal > 0) Text(
+            "Items total: ${rs(itemsTotal)}", color = Blue,
+            fontSize = 13.sp, fontWeight = FontWeight.Bold
+        )
+        Spacer(Modifier.height(10.dp))
+        FormField("Warranty (e.g. 3 months)", warranty, { warranty = it })
+        Spacer(Modifier.height(10.dp))
+        Text("Photo", fontWeight = FontWeight.SemiBold, color = Ink, fontSize = 14.sp)
+        ImagePickerRow(
+            pickedBitmap = photoBitmap,
+            existingImageUrl = null,
+            removed = false,
+            onGallery = {
+                photoLauncher.launch(
+                    androidx.activity.result.PickVisualMediaRequest(
+                        androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly
+                    )
+                )
+            },
+            onCamera = {
+                photoLauncher.launch(
+                    androidx.activity.result.PickVisualMediaRequest(
+                        androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly
+                    )
+                )
+            },
+            onRemove = { photoBitmap = null }
+        )
+        Spacer(Modifier.height(10.dp))
         FormField(
             "Notes (optional)", notes, { notes = it },
             modifier = Modifier.testTag("repair-notes")
         )
-        if (parseAmount(cost) > 0) {
+        if (effectiveCost > 0) {
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(

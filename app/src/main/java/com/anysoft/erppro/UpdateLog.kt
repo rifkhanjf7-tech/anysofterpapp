@@ -30,7 +30,8 @@ data class ChangelogEntry(val version: String, val date: String, val items: List
 val ERP_CHANGELOG = listOf(
     ChangelogEntry("4.3", "2027-01-01", listOf(
         "Expense Categories tree view: Main category with sub-categories under it (app + web)",
-        "Add/Edit expense category: Parent Category selector (Main or sub-category)"
+        "Add/Edit expense category: Parent Category selector (Main or sub-category)",
+        "Generic Services: Quick Create Service records job with customer/phone, item-vehicle-device, IMEI/Serial/Vehicle, service items+price, advance/balance, status, notes, photo, warranty — POS pick + bill (app + web)"
     )),
     ChangelogEntry("4.2", "2027-01-01", listOf(
         "No forced first-time password change — login direct, Change Password optional only (avatar menu)",
