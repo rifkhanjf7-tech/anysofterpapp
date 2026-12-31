@@ -383,8 +383,8 @@ private fun ExpenseFormScreen(
 
     suspend fun loadLookups() {
         categories = try {
-            jsonListOf(Api.getRoute("expenses/categories")).map {
-                it.i("id") to ((it.s("account_code")?.let { c -> "$c - " } ?: "") + (it.s("name") ?: ""))
+            expenseCatTree(jsonListOf(Api.getRoute("expenses/categories"))).map { (cat, level) ->
+                cat.i("id") to expenseCatLabel(cat, level)
             }
         } catch (e: Exception) {
             emptyList()
@@ -523,6 +523,35 @@ private fun ExpenseFormScreen(
     }
 }
 
+
+/** v4.3 tree order: Main categories first, sub-categories under parent. */
+private fun expenseCatTree(cats: List<JSONObject>): List<Pair<JSONObject, Int>> {
+    val ids = cats.map { it.i("id") }.toSet()
+    val children = cats.groupBy { c ->
+        val pid = if (c.isNull("parent_id")) 0 else c.i("parent_id")
+        if (pid > 0 && pid in ids && pid != c.i("id")) pid else 0
+    }
+    val out = mutableListOf<Pair<JSONObject, Int>>()
+    val seen = mutableSetOf<Int>()
+    fun walk(parent: Int, level: Int) {
+        (children[parent] ?: emptyList())
+            .sortedBy { it.s("account_code") ?: "" }
+            .forEach { c ->
+                if (seen.add(c.i("id"))) {
+                    out.add(c to level)
+                    walk(c.i("id"), level + 1)
+                }
+            }
+    }
+    walk(0, 0)
+    cats.forEach { if (seen.add(it.i("id"))) out.add(it to 0) }
+    return out
+}
+
+private fun expenseCatLabel(cat: JSONObject, level: Int): String =
+    "    ".repeat(level) + (if (level > 0) "↳ " else "") +
+        ((cat.s("account_code")?.let { "$it - " } ?: "") + (cat.s("name") ?: ""))
+
 @Composable
 private fun ExpenseCategoriesScreen(onBack: () -> Unit) {
     var loading by remember { mutableStateOf(true) }
@@ -565,9 +594,12 @@ private fun ExpenseCategoriesScreen(onBack: () -> Unit) {
             when {
                 loading -> item { LoadingBox() }
                 cats.isEmpty() -> item { EmptyBox("No expense categories yet") }
-                else -> items(cats, key = { it.i("id") }) { cat ->
+                else -> items(expenseCatTree(cats), key = { it.first.i("id") }) { (cat, level) ->
                     AppCard {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(start = (level * 22).dp)
+                        ) {
                             Box(
                                 Modifier.size(42.dp),
                                 contentAlignment = Alignment.Center
@@ -583,6 +615,12 @@ private fun ExpenseCategoriesScreen(onBack: () -> Unit) {
                                 Text(
                                     "${cat.s("account_code") ?: ""} • ${cat.i("expense_count")} expenses • ${rs(cat.d("total_amount"))}",
                                     color = Grey, fontSize = 12.sp
+                                )
+                                Text(
+                                    if (level == 0) "Main Category" +
+                                        (cat.i("child_count").takeIf { it > 0 }?.let { " • $it sub" } ?: "")
+                                    else "Sub-category" + (cat.s("parent_name")?.let { " of $it" } ?: ""),
+                                    color = Blue, fontSize = 11.sp, fontWeight = FontWeight.SemiBold
                                 )
                             }
                             if (hasAnyPerm("manage_expense_categories", "add_expense")) {
@@ -656,6 +694,20 @@ private fun ExpenseCategoryDialog(
     onSaved: (Int) -> Unit
 ) {
     var name by remember { mutableStateOf(category?.s("name") ?: "") }
+    var parentId by remember {
+        mutableStateOf(
+            if (category == null || category.isNull("parent_id")) null
+            else category.i("parent_id").takeIf { it > 0 }
+        )
+    }
+    var parentOptions by remember { mutableStateOf<List<Pair<Int, String>>>(emptyList()) }
+    LaunchedEffect(Unit) {
+        parentOptions = try {
+            expenseCatTree(jsonListOf(Api.getRoute("expenses/categories")))
+                .filter { (cat, _) -> cat.i("id") != (category?.i("id") ?: -1) }
+                .map { (cat, level) -> cat.i("id") to expenseCatLabel(cat, level) }
+        } catch (e: Exception) { emptyList() }
+    }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -667,6 +719,15 @@ private fun ExpenseCategoryDialog(
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             MessageBanner(error, isError = true)
             FormField("Category Name", name, { name = it }, placeholder = "e.g. Shop Rent")
+            IdDropdown(
+                "Parent Category", parentOptions, parentId, { parentId = it },
+                noneLabel = "None — Main Category"
+            )
+            Text(
+                if (parentId == null) "This will be a Main Category"
+                else "This will be a Sub-Category under the selected parent",
+                color = Grey, fontSize = 12.sp
+            )
             PrimaryButton(
                 if (category == null) "Add Category" else "Save Changes",
                 loading = saving,
@@ -678,6 +739,7 @@ private fun ExpenseCategoryDialog(
                         scope.launch {
                             try {
                                 val body = JSONObject().put("name", name.trim())
+                                    .put("parent_id", parentId ?: JSONObject.NULL)
                                 val saved = if (category == null) {
                                     objOf(Api.postRoute("expenses/categories", body))
                                 } else {

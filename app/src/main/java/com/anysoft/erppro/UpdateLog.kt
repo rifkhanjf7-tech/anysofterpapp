@@ -23,11 +23,15 @@ import androidx.compose.ui.unit.sp
  * Changelog from the original ERP script to today — keep in sync with
  * web includes/update_log.php ($ERP_CHANGELOG).
  */
-const val ERP_VERSION = "4.2"
+const val ERP_VERSION = "4.3"
 
 data class ChangelogEntry(val version: String, val date: String, val items: List<String>)
 
 val ERP_CHANGELOG = listOf(
+    ChangelogEntry("4.3", "2027-01-01", listOf(
+        "Expense Categories tree view: Main category with sub-categories under it (app + web)",
+        "Add/Edit expense category: Parent Category selector (Main or sub-category)"
+    )),
     ChangelogEntry("4.2", "2027-01-01", listOf(
         "No forced first-time password change — login direct, Change Password optional only (avatar menu)",
         "App update: in-app download with progress, then install prompt (no browser)",
