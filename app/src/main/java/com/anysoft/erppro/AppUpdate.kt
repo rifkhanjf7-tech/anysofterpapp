@@ -34,8 +34,8 @@ import okhttp3.Request
 import org.json.JSONObject
 
 /** Current build; keep in sync with versionCode/versionName in build.gradle.kts. */
-const val APP_VERSION_CODE = 33
-const val APP_VERSION_NAME = "4.2"
+const val APP_VERSION_CODE = 35
+const val APP_VERSION_NAME = "4.4"
 const val CENTRAL_VERSION_URL = "https://erp.anysoft.lk/app-version.json"
 const val CENTRAL_APK_URL = "https://erp.anysoft.lk/ERP-app.apk"
 
@@ -58,9 +58,8 @@ fun parseAppUpdate(json: JSONObject): AppUpdateInfo? {
     )
 }
 
-/** Once-per-day gate for the Later choice (same date format as NewYearWish). */
-fun shouldShowAppUpdate(today: String, lastShownDate: String?): Boolean =
-    lastShownDate != today
+/** Compulsory update (v4.4): check every launch, no Later gate. */
+fun shouldShowAppUpdate(today: String, lastShownDate: String?): Boolean = true
 
 private suspend fun fetchCentral(): JSONObject? = withContext(Dispatchers.IO) {
     try {
@@ -92,19 +91,11 @@ fun AppUpdateGate() {
             info = try { checkAppUpdate() } catch (e: Exception) { null }
         }
     }
-    info?.let { update ->
-        AppUpdateDialog(
-            info = update,
-            onLater = {
-                Prefs.appUpdateLastShownDate = newYearWishToday()
-                info = null
-            }
-        )
-    }
+    info?.let { update -> AppUpdateDialog(info = update) }
 }
 
 @Composable
-fun AppUpdateDialog(info: AppUpdateInfo, onLater: () -> Unit) {
+fun AppUpdateDialog(info: AppUpdateInfo) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var downloading by remember { mutableStateOf(false) }
@@ -157,15 +148,15 @@ fun AppUpdateDialog(info: AppUpdateInfo, onLater: () -> Unit) {
     }
 
     AlertDialog(
-        onDismissRequest = { if (!downloading) onLater() },
+        onDismissRequest = { /* compulsory: back / outside tap cannot dismiss */ },
         shape = RoundedCornerShape(20.dp),
-        title = { Text("Update available", fontWeight = FontWeight.Bold) },
+        title = { Text("Update required", fontWeight = FontWeight.Bold) },
         text = {
             Column {
                 Text("Anysoft ERP Suite v${info.versionName} is ready. You are on v$APP_VERSION_NAME.", fontSize = 15.sp)
                 if (info.notes.isNotBlank()) { Spacer(Modifier.height(8.dp)); Text(info.notes, fontSize = 14.sp) }
                 Spacer(Modifier.height(8.dp))
-                Text("Download happens inside the app. Then tap Install — your data and login stay.", fontSize = 13.sp)
+                Text("This update is compulsory. Download happens inside the app. Then tap Install — your data and login stay.", fontSize = 13.sp)
                 if (downloading || progress > 0f) {
                     Spacer(Modifier.height(12.dp))
                     LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
@@ -181,7 +172,6 @@ fun AppUpdateDialog(info: AppUpdateInfo, onLater: () -> Unit) {
                 enabled = !downloading,
                 modifier = Modifier.padding(end = 4.dp)
             ) { Text(if (downloaded != null) "Install" else if (downloading) "Downloading..." else "Download & Install") }
-        },
-        dismissButton = { TextButton(onClick = onLater, enabled = !downloading) { Text("Later") } }
+        }
     )
 }

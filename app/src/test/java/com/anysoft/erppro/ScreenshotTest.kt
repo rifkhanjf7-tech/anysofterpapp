@@ -217,16 +217,15 @@ class ScreenshotTest {
     @Test
     fun appUpdatePopup() {
         check(shouldShowAppUpdate("2027-01-01", null))
-        check(!shouldShowAppUpdate("2027-01-01", "2027-01-01"))
+        check(shouldShowAppUpdate("2027-01-01", "2027-01-01")) // compulsory: every launch
         composeRule.setContent {
             Shell(null, "dashboard") {
                 AppUpdateDialog(
-                    info = AppUpdateInfo("4.2", 33, CENTRAL_APK_URL, "Faster POS and fixes."),
-                    onLater = {}
+                    info = AppUpdateInfo("4.5", 36, CENTRAL_APK_URL, "Compulsory update.")
                 )
             }
         }
-        waitText("Update available")
+        waitText("Update required")
         waitText("Download & Install")
         capture("72-app-update", dialog = true)
     }

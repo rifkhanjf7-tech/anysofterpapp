@@ -23,11 +23,14 @@ import androidx.compose.ui.unit.sp
  * Changelog from the original ERP script to today — keep in sync with
  * web includes/update_log.php ($ERP_CHANGELOG).
  */
-const val ERP_VERSION = "4.3"
+const val ERP_VERSION = "4.4"
 
 data class ChangelogEntry(val version: String, val date: String, val items: List<String>)
 
 val ERP_CHANGELOG = listOf(
+    ChangelogEntry("4.4", "2027-01-01", listOf(
+        "Compulsory app update: no Later, cannot dismiss — only Download & Install"
+    )),
     ChangelogEntry("4.3", "2027-01-01", listOf(
         "Expense Categories tree view: Main category with sub-categories under it (app + web)",
         "Add/Edit expense category: Parent Category selector (Main or sub-category)",
