@@ -239,6 +239,12 @@ fun SettingsScreen(onChangeServer: () -> Unit, onLogout: () -> Unit) {
         }
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                var showUpdateLog by remember { mutableStateOf(false) }
+                OutlinedButton(
+                    onClick = { showUpdateLog = true },
+                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                ) { Text("Update Log  ·  v$ERP_VERSION", fontWeight = FontWeight.Bold) }
+                if (showUpdateLog) UpdateLogDialog(onDismiss = { showUpdateLog = false })
                 OutlinedButton(
                     onClick = onChangeServer,
                     modifier = Modifier.fillMaxWidth().height(48.dp)

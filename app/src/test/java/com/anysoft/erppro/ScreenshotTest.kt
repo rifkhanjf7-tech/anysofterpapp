@@ -232,6 +232,17 @@ class ScreenshotTest {
     }
 
     @Test
+    fun updateLogPopup() {
+        check(ERP_CHANGELOG.first().version == ERP_VERSION)
+        composeRule.setContent {
+            Shell(null, "dashboard") { UpdateLogDialog(onDismiss = {}) }
+        }
+        waitText("Update Log")
+        waitText("Anysoft ERP Suite v4.1")
+        capture("73-update-log", dialog = true)
+    }
+
+    @Test
     fun dashboard() {
         composeRule.setContent {
             Shell(null, "dashboard") {
