@@ -31,8 +31,8 @@ import org.json.JSONObject
 /** Current build; keep in sync with versionCode/versionName in build.gradle.kts. */
 const val APP_VERSION_CODE = 32
 const val APP_VERSION_NAME = "4.1"
-const val CENTRAL_VERSION_URL = "https://erp.anysoft.lk/app/version.json"
-const val CENTRAL_APK_URL = "https://erp.anysoft.lk/app/anysoft-erp-latest.apk"
+const val CENTRAL_VERSION_URL = "https://erp.anysoft.lk/app-version.json"
+const val CENTRAL_APK_URL = "https://erp.anysoft.lk/ERP-app.apk"
 
 data class AppUpdateInfo(
     val versionName: String,
@@ -47,7 +47,8 @@ fun parseAppUpdate(json: JSONObject): AppUpdateInfo? {
     return AppUpdateInfo(
         versionName = json.optString("version_name").ifBlank { code.toString() },
         versionCode = code,
-        apkUrl = json.optString("apk_url").ifBlank { CENTRAL_APK_URL },
+        // One common APK link for every store, whatever the server sends.
+        apkUrl = CENTRAL_APK_URL,
         notes = json.optString("notes")
     )
 }
