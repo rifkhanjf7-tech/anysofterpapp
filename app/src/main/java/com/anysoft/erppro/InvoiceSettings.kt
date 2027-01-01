@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -400,8 +401,8 @@ fun InvoiceSettingsScreen() {
                         Image(
                             bitmap = previewBitmap.asImageBitmap(),
                             contentDescription = "Invoice preview",
-                            modifier = Modifier.fillMaxWidth(),
-                            contentScale = ContentScale.FillWidth
+                            modifier = Modifier.fillMaxWidth().heightIn(max = 460.dp),
+                            contentScale = ContentScale.Fit
                         )
                     }
                     Spacer(Modifier.height(8.dp))

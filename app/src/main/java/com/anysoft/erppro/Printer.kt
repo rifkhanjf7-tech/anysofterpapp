@@ -666,10 +666,18 @@ object Printer {
         }
 
         val thankYou = cfg.thankYouText.takeIf { cfg.showThankYou && it.isNotBlank() }
-        val footer = (cfg.footer.takeIf { it.isNotBlank() }
+        var footer = (cfg.footer.takeIf { it.isNotBlank() }
             ?: r.footerMsg.takeIf { it.isNotBlank() })
             ?.takeIf { cfg.showFooter }
             ?.takeIf { !it.trim().equals(thankYou?.trim(), ignoreCase = true) }
+        // Default footer "Thank you!\nPlease come again" + thank-you line
+        // would repeat thanks: drop the repeated first line.
+        if (thankYou != null && footer != null) {
+            val parts = footer.split("\n").map { it.trim() }.filter { it.isNotEmpty() }
+            if (parts.size > 1 && parts.first().startsWith("Thank you", ignoreCase = true)) {
+                footer = parts.drop(1).joinToString("\n")
+            }
+        }
         if (thankYou != null || footer != null) {
             separator()
             centeredWrapped(thankYou)

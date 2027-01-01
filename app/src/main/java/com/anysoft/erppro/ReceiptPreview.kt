@@ -142,7 +142,7 @@ private fun ThermalPreview(receipt: Receipt, paper: String, logo: Bitmap?) {
             receipt.copy(settings = receipt.settings.copy(paperSize = paper))
         )
     }
-    Column(
+    androidx.compose.foundation.layout.BoxWithConstraints(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(4.dp))
@@ -150,6 +150,10 @@ private fun ThermalPreview(receipt: Receipt, paper: String, logo: Bitmap?) {
             .border(1.dp, Color(0xFFD6DCE6), RoundedCornerShape(4.dp))
             .padding(horizontal = if (narrow) 10.dp else 8.dp, vertical = 8.dp)
     ) {
+        // Auto-fit monospace so 32/48 chars never clip on narrow phones.
+        val chars = if (narrow) 32 else 48
+        val monoSize = (maxWidth.value / chars / 0.64f).coerceIn(8f, 13f)
+        Column {
         lines.forEach { line ->
             when {
                 line.isLogo -> {
@@ -187,13 +191,14 @@ private fun ThermalPreview(receipt: Receipt, paper: String, logo: Bitmap?) {
                     line.text.ifBlank { " " },
                     fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
                     fontWeight = if (line.bold) FontWeight.Bold else FontWeight.Normal,
-                    fontSize = if (narrow) 12.5.sp else 11.sp,
-                    lineHeight = if (narrow) 15.sp else 13.5.sp,
+                    fontSize = monoSize.sp,
+                    lineHeight = (monoSize * 1.18f).sp,
                     color = Color.Black,
                     softWrap = false,
                     maxLines = 1
                 )
             }
+        }
         }
     }
 }
