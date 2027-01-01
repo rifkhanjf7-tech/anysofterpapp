@@ -1370,6 +1370,21 @@ class ScreenshotTest {
     }
 
     @Test
+    fun smsPermissionHelpDialog() {
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            Shell("Sale Details", "sales", back = true) {
+                SmsPermissionHelpDialog(
+                    onOpenSmsApp = {}, onOpenSettings = {}, onDismiss = {}
+                )
+            }
+        }
+        waitText("SMS permission blocked")
+        waitText("Open SMS app")
+        capture("69-sms-permission-help", dialog = true)
+    }
+
+    @Test
     fun quotationDetailHeaderNoWrap() {
         composeRule.setContent {
             Shell("Quotation", "sales", back = true) {

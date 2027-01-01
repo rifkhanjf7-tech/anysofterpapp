@@ -1127,6 +1127,42 @@ fun sendSmsFromSim(context: Context, phone: String, message: String): String? {
 }
 
 /**
+ * v4.8 fallback: open the phone's own SMS app with number + receipt
+ * prefilled (ACTION_SENDTO smsto:). Needs NO SEND_SMS permission, so it
+ * works even when Android "restricted settings" blocks the permission
+ * for this sideloaded APK. User just taps Send in the SMS app.
+ * Returns null on success, else error.
+ */
+fun openSmsAppPrefilled(context: Context, phone: String, message: String): String? {
+    return try {
+        val intent = Intent(Intent.ACTION_SENDTO).apply {
+            data = Uri.parse("smsto:" + Uri.encode(phone))
+            putExtra("sms_body", message)
+            putExtra("address", phone)
+        }
+        context.startActivity(intent)
+        null
+    } catch (e: Exception) {
+        "No SMS app found on this phone. Use Web SMS API, or allow SMS " +
+            "permission in App settings."
+    }
+}
+
+/** Open this app's system settings page (restricted-settings guide). */
+fun openAppSettings(context: Context) {
+    try {
+        context.startActivity(
+            Intent(
+                android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.parse("package:" + context.packageName)
+            )
+        )
+    } catch (e: Exception) {
+        // Settings app missing (rare) — guide text still shows the steps.
+    }
+}
+
+/**
  * SMS receipt button (v4.6) — 2 methods, user picks in the dialog:
  *  1. Phone SIM: app sends directly from the Android phone SIM
  *     (SEND_SMS permission asked at send time; uses SIM balance).
@@ -1147,6 +1183,9 @@ fun SmsReceiptButton(
     var result by remember { mutableStateOf<String?>(null) }
     var resultError by remember { mutableStateOf(false) }
     var pendingSim by remember { mutableStateOf<Pair<String, String>?>(null) }
+    // v4.8: when Android blocks SMS permission (restricted settings on
+    // sideloaded APK), show guide + SMS-app fallback for this send.
+    var smsHelp by remember { mutableStateOf<Pair<String, String>?>(null) }
     val scope = rememberCoroutineScope()
 
     fun doSendSim(number: String, text: String) {
@@ -1157,6 +1196,9 @@ fun SmsReceiptButton(
         } else {
             result = error
             resultError = true
+            if (error.contains("permission", ignoreCase = true)) {
+                smsHelp = number to text
+            }
         }
     }
     val smsPermission = androidx.activity.compose.rememberLauncherForActivityResult(
@@ -1167,9 +1209,12 @@ fun SmsReceiptButton(
         if (pending != null) {
             if (granted) doSendSim(pending.first, pending.second)
             else {
-                result = "SMS permission denied — SIM SMS not sent. " +
-                    "Allow SMS permission, or use Web SMS API."
+                // v4.8: Android denied (often restricted settings).
+                // Do not dead-end: guide + prefilled SMS app fallback.
+                result = "Android blocked SMS permission for this app. " +
+                    "Use the SMS app option, or allow restricted settings."
                 resultError = true
+                smsHelp = pending
             }
         }
     }
@@ -1245,7 +1290,8 @@ fun SmsReceiptButton(
                     Text(
                         if (method == "sim") {
                             "Sends from this phone's SIM (uses SIM balance). " +
-                                "Android will ask SMS permission first time."
+                                "If Android blocks SMS permission, the SMS app " +
+                                "opens with the receipt ready — just tap Send."
                         } else if (smsEnabled) {
                             "Sends via the SMS gateway configured in Web Store Settings."
                         } else {
@@ -1328,4 +1374,81 @@ fun SmsReceiptButton(
             }
         )
     }
+    // v4.8 restricted-settings guide + fallback dialog.
+    smsHelp?.let { (helpNumber, helpText) ->
+        SmsPermissionHelpDialog(
+            onOpenSmsApp = {
+                val err = openSmsAppPrefilled(context, helpNumber, helpText)
+                smsHelp = null
+                if (err == null) {
+                    result = "SMS app open aayidhu — receipt ready, " +
+                        "Send tap pannunga ($helpNumber)"
+                    resultError = false
+                } else {
+                    result = err
+                    resultError = true
+                }
+            },
+            onOpenSettings = { openAppSettings(context) },
+            onDismiss = { smsHelp = null }
+        )
+    }
+
+}
+
+/**
+ * v4.8 guide shown when Android denies SEND_SMS (restricted settings
+ * on sideloaded APK): Option 1 prefilled SMS app (no permission),
+ * Option 2 allow restricted settings for direct SIM sending.
+ */
+@Composable
+fun SmsPermissionHelpDialog(
+    onOpenSmsApp: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("SMS permission blocked") },
+        text = {
+            Column {
+                Text(
+                    "Android blocks SMS permission for apps installed " +
+                        "outside Play Store (restricted settings). " +
+                        "Receipt innum send aagala.",
+                    color = Ink, fontSize = 14.sp
+                )
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    "Option 1 — ippove send pannunga (permission thewalla):\n" +
+                        "Tap \"Open SMS app\" — number + receipt ready-a " +
+                        "varum, SMS app-la Send tap pannunga.",
+                    color = Grey, fontSize = 13.sp
+                )
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    "Option 2 — direct SIM SMS allow pannunga (one time):\n" +
+                        "1. Tap \"App settings\"\n" +
+                        "2. Top-right ⋮ menu → Allow restricted settings\n" +
+                        "3. Permissions → SMS → Allow\n" +
+                        "Apram app-la marupadiyum Send receipt by SMS.",
+                    color = Grey, fontSize = 13.sp
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onOpenSmsApp,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color(0xFF7C3AED), contentColor = Color.White
+                )
+            ) { Text("Open SMS app", fontWeight = FontWeight.Bold) }
+        },
+        dismissButton = {
+            Row {
+                TextButton(onClick = onOpenSettings) { Text("App settings") }
+                TextButton(onClick = onDismiss) { Text("Cancel") }
+            }
+        }
+    )
 }

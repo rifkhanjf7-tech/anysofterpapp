@@ -28,6 +28,10 @@ val ERP_VERSION: String get() = BuildConfig.VERSION_NAME
 data class ChangelogEntry(val version: String, val date: String, val items: List<String>)
 
 val ERP_CHANGELOG = listOf(
+    ChangelogEntry("4.8", "2027-01-01", listOf(
+        "SMS permission blocked fix: Android restricted settings (sideloaded APK) blocks direct SIM SMS — now guide shows Allow restricted settings steps (App settings > ⋮ > Allow restricted settings > Permissions > SMS > Allow)",
+        "SMS fallback: Open SMS app with number + receipt prefilled, just tap Send — no SMS permission needed"
+    )),
     ChangelogEntry("4.7", "2027-01-01", listOf(
         "58mm / 80mm thermal invoice compact black & white like web ERP, paper-saving; preview = print exactly",
         "Full invoice customization web + app: header/footer/thank-you text, logo/QR, store/customer/salesman/date fields, item S/N-batch-warranty-SKU-qty-rate columns, subtotal/discount/tax/extra/paid/balance toggles",
