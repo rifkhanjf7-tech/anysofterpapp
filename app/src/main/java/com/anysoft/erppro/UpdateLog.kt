@@ -28,6 +28,11 @@ val ERP_VERSION: String get() = BuildConfig.VERSION_NAME
 data class ChangelogEntry(val version: String, val date: String, val items: List<String>)
 
 val ERP_CHANGELOG = listOf(
+    ChangelogEntry("4.7", "2027-01-01", listOf(
+        "58mm / 80mm thermal invoice compact black & white like web ERP, paper-saving; preview = print exactly",
+        "Full invoice customization web + app: header/footer/thank-you text, logo/QR, store/customer/salesman/date fields, item S/N-batch-warranty-SKU-qty-rate columns, subtotal/discount/tax/extra/paid/balance toggles",
+        "Invoice font sizes (store/slogan/item/total/body), paper default, A4 primary/accent colours — applies preview, print, PDF, WhatsApp"
+    )),
     ChangelogEntry("4.6", "2027-01-01", listOf(
         "SMS receipt 2 methods: Phone SIM (app sends from your SIM) or Web SMS API (gateway in Web Store Settings)",
         "58mm / 80mm invoice preview beautified; A4 invoice colourful like web",

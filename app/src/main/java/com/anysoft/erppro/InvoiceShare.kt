@@ -72,7 +72,12 @@ data class InvoiceDocLine(
     val detail: String? = null,
     val qty: Double,
     val unitPrice: Double,
-    val total: Double
+    val total: Double,
+    // v4.7 item-column toggles (serial/batch/warranty/SKU shown per settings)
+    val serial: String? = null,
+    val batch: String? = null,
+    val warranty: String? = null,
+    val sku: String? = null
 )
 
 /** Everything needed to render a beautiful invoice image / PDF. */
@@ -87,6 +92,10 @@ data class InvoiceDoc(
     val docNo: String,
     val dateText: String,
     val customerName: String?,
+    val customerPhone: String? = null,
+    val customerAddress: String? = null,
+    val customerEmail: String? = null,
+    val salesman: String? = null,
     val lines: List<InvoiceDocLine>,
     val subtotal: Double,
     val discount: Double,
@@ -126,12 +135,12 @@ fun invoiceDocFromSale(sale: JSONObject): InvoiceDoc {
         lines.add(
             InvoiceDocLine(
                 name = li.s("product_name") ?: li.s("name") ?: "-",
-                detail = listOfNotNull(
-                    variant, serial?.let { "S/N: $it" },
-                    batchTextOf(saleLineBatches(li), q)
-                )
-                    .joinToString("  •  ").ifBlank { null },
-                qty = q, unitPrice = unit, total = total
+                detail = variant,
+                qty = q, unitPrice = unit, total = total,
+                serial = serial,
+                batch = batchTextOf(saleLineBatches(li), q),
+                warranty = li.s("warranty") ?: li.s("warranty_period"),
+                sku = li.s("sku") ?: li.s("barcode")
             )
         )
     }
@@ -191,6 +200,14 @@ fun invoiceDocFromSale(sale: JSONObject): InvoiceDoc {
         dateText = prettyDateTime(sale.s("invoice_date") ?: sale.s("created_at")),
         customerName = sale.optJSONObject("customer")?.s("name")
             ?: sale.s("customer_name") ?: sale.s("walking_name"),
+        customerPhone = sale.optJSONObject("customer")?.s("phone")
+            ?: sale.s("customer_phone") ?: sale.s("walking_phone") ?: sale.s("phone"),
+        customerAddress = sale.optJSONObject("customer")?.s("address")
+            ?: sale.s("customer_address") ?: sale.s("address"),
+        customerEmail = sale.optJSONObject("customer")?.s("email")
+            ?: sale.s("customer_email") ?: sale.s("walking_email") ?: sale.s("email"),
+        salesman = sale.s("salesman") ?: sale.optJSONObject("salesman")?.s("name")
+            ?: sale.s("salesman_name") ?: sale.s("created_by_name") ?: sale.s("user_name"),
         lines = lines,
         subtotal = sale.d("subtotal"),
         discount = sale.d("discount"),
@@ -236,6 +253,10 @@ fun invoiceDocFromQuotation(q: JSONObject): InvoiceDoc {
         docNo = q.s("quotation_no") ?: q.s("quote_no") ?: "#${q.i("id")}",
         dateText = prettyDateTime(q.s("created_at")),
         customerName = q.s("customer_name") ?: q.s("walking_name"),
+        customerPhone = q.s("customer_phone") ?: q.s("phone"),
+        customerAddress = q.s("customer_address") ?: q.s("address"),
+        customerEmail = q.s("customer_email") ?: q.s("email"),
+        salesman = q.s("salesman") ?: q.s("salesman_name") ?: q.s("created_by_name"),
         lines = lines,
         subtotal = q.d("subtotal"),
         discount = q.d("discount"),
@@ -307,15 +328,22 @@ fun renderInvoiceBitmap(doc: InvoiceDoc, logo: Bitmap? = null): Bitmap {
     val margin = 64f
     val contentW = width - margin * 2
 
-    val navy = android.graphics.Color.rgb(6, 42, 110)
-    val navy2 = android.graphics.Color.rgb(10, 92, 210)
-    val blue = android.graphics.Color.rgb(11, 87, 208)
+    // v4.7 A4 colours from Invoice Settings (primary/accent hex).
+    fun hexColor(hex: String, fallback: Int): Int = try {
+        android.graphics.Color.parseColor(hex)
+    } catch (e: Exception) {
+        fallback
+    }
+    val cfgEarly = doc.settings
+    val navy = hexColor(cfgEarly.primaryColor, android.graphics.Color.rgb(6, 42, 110))
+    val navy2 = navy
+    val blue = navy
     val ink = android.graphics.Color.rgb(16, 28, 52)
     val grey = android.graphics.Color.rgb(95, 107, 122)
     val lightBg = android.graphics.Color.rgb(238, 244, 252)
     val green = android.graphics.Color.rgb(22, 140, 74)
     val red = android.graphics.Color.rgb(217, 48, 37)
-    val gold = android.graphics.Color.rgb(245, 166, 35)
+    val gold = hexColor(cfgEarly.accentColor, android.graphics.Color.rgb(245, 166, 35))
     val white = android.graphics.Color.WHITE
 
     fun paint(size: Float, color: Int, bold: Boolean = false): Paint =
@@ -333,18 +361,28 @@ fun renderInvoiceBitmap(doc: InvoiceDoc, logo: Bitmap? = null): Bitmap {
     val detailPaint = paint((cfg.itemFont - 7).coerceAtLeast(20).toFloat(), grey)
     val itemTextW = contentW - 96f - 330f // icon circle + qty/amount columns
     val itemRows = doc.lines.map { line ->
+        val detailText = listOfNotNull(
+            line.detail?.takeIf { it.isNotBlank() },
+            line.serial?.takeIf { cfg.showSerial && it.isNotBlank() }?.let { "S/N: $it" },
+            line.batch?.takeIf { cfg.showBatch && it.isNotBlank() },
+            line.warranty?.takeIf { cfg.showWarranty && it.isNotBlank() }
+                ?.let { "Warranty: $it" },
+            line.sku?.takeIf { cfg.showSku && it.isNotBlank() }?.let { "SKU: $it" }
+        ).joinToString("  •  ").ifBlank { null }
         Triple(
             line,
             wrapText(line.name, namePaint, itemTextW),
-            line.detail?.let { wrapText(it, detailPaint, itemTextW) } ?: emptyList()
+            detailText?.let { wrapText(it, detailPaint, itemTextW) } ?: emptyList()
         )
     }
     val totalsRows = mutableListOf<Pair<String, String>>()
-    if (doc.subtotal > 0) totalsRows.add("Subtotal" to rs(doc.subtotal))
-    totalsRows.add("Discount" to rs(doc.discount))
-    if (doc.tax > 0) totalsRows.add("Tax" to "+${rs(doc.tax)}")
-    doc.extraCharges.forEach { (label, amount) ->
-        totalsRows.add(label to (if (amount >= 0) "+" else "-") + rs(kotlin.math.abs(amount)))
+    if (cfg.showSubtotal && doc.subtotal > 0) totalsRows.add("Subtotal" to rs(doc.subtotal))
+    if (cfg.showDiscount && doc.discount > 0) totalsRows.add("Discount" to "-${rs(doc.discount)}")
+    if (cfg.showTax && doc.tax > 0) totalsRows.add("Tax" to "+${rs(doc.tax)}")
+    if (cfg.showExtraCharges) {
+        doc.extraCharges.forEach { (label, amount) ->
+            totalsRows.add(label to (if (amount >= 0) "+" else "-") + rs(kotlin.math.abs(amount)))
+        }
     }
 
     val logoSize = if (cfg.showLogo) cfg.logoSize.toFloat() else 0f
@@ -352,11 +390,14 @@ fun renderInvoiceBitmap(doc: InvoiceDoc, logo: Bitmap? = null): Bitmap {
     val titleW = titlePaint.measureText(doc.title) + 64f
     val storeNamePaint = paint(cfg.storeNameFont.toFloat(), white, bold = true)
     val nameX = if (cfg.showLogo) margin + logoSize + 30f else margin
-    val storeNameLines = wrapText(
-        doc.storeName.uppercase(), storeNamePaint,
-        width - margin - titleW - 24f - nameX
-    )
-    val contactPaint = paint(29f, android.graphics.Color.rgb(207, 226, 252))
+    val headerText = cfg.headerText.takeIf { it.isNotBlank() }
+    val storeNameLines = if (cfg.showStoreName) {
+        wrapText(
+            doc.storeName.uppercase(), storeNamePaint,
+            width - margin - titleW - 24f - nameX
+        )
+    } else emptyList()
+    val contactPaint = paint(cfg.bodyFont.toFloat(), android.graphics.Color.rgb(207, 226, 252))
     val contact = listOfNotNull(
         doc.storeAddress.takeIf { cfg.showAddress },
         doc.storePhone.takeIf { cfg.showPhone },
@@ -366,10 +407,15 @@ fun renderInvoiceBitmap(doc: InvoiceDoc, logo: Bitmap? = null): Bitmap {
     val contactLines = if (contact.isBlank()) emptyList()
     else wrapText(contact, contactPaint, contentW).take(3)
     val badgeTop = 56f
-    val nameFirstBaseline = 104f
+    val headerBaseline = if (headerText != null) 92f else 56f
+    val nameFirstBaseline = if (headerText != null) 104f + cfg.bodyFont + 14f else 104f
     val nameLineH = cfg.storeNameFont + 8f
-    val nameLastBaseline = nameFirstBaseline + (storeNameLines.size - 1) * nameLineH
-    val tagline = doc.storeTagline?.takeIf { it.isNotBlank() }
+    val nameLastBaseline = if (storeNameLines.isEmpty()) {
+        headerBaseline + 12f
+    } else {
+        nameFirstBaseline + (storeNameLines.size - 1) * nameLineH
+    }
+    val tagline = doc.storeTagline?.takeIf { cfg.showSlogan && it.isNotBlank() }
     val taglineBaseline = if (tagline != null) nameLastBaseline + cfg.sloganFont + 12f else nameLastBaseline
     val contactFirstBaseline = maxOf(taglineBaseline + 54f, margin + logoSize + 52f)
     val headerHeight = if (contactLines.isEmpty()) {
@@ -386,15 +432,39 @@ fun renderInvoiceBitmap(doc: InvoiceDoc, logo: Bitmap? = null): Bitmap {
         return "$t…"
     }
 
+    // Meta cards honour toggles: invoice no always, rest per settings.
+    val metaCards = mutableListOf(doc.docNoLabel.uppercase() to doc.docNo)
+    if (cfg.showDate) metaCards.add("DATE" to doc.dateText)
+    if (cfg.showCustomer) {
+        metaCards.add(
+            "CUSTOMER" to (doc.customerName?.takeIf { it.isNotBlank() }
+                ?: "Walking Customer")
+        )
+    }
+    if (cfg.showCustomerPhone && !doc.customerPhone.isNullOrBlank()) {
+        metaCards.add("PHONE" to doc.customerPhone)
+    }
+    if (cfg.showCustomerAddress && !doc.customerAddress.isNullOrBlank()) {
+        metaCards.add("ADDRESS" to doc.customerAddress)
+    }
+    if (cfg.showCustomerEmail && !doc.customerEmail.isNullOrBlank()) {
+        metaCards.add("EMAIL" to doc.customerEmail)
+    }
+    if (cfg.showSalesman && !doc.salesman.isNullOrBlank()) {
+        metaCards.add("SALESMAN" to doc.salesman)
+    }
+    val metaRows = (metaCards.size + 2) / 3
     var height = headerHeight + 8f
-    height += 48f + 118f + 54f // gap + meta cards + gap
+    height += 48f + metaRows * 118f + (metaRows - 1) * 18f + 54f
     height += 52f + 64f // Items heading + table head
     val itemLineH = cfg.itemFont + 8f
     val detailLineH = (cfg.itemFont - 7).coerceAtLeast(20) + 7f
     itemRows.forEach { (_, n, d) -> height += 26f + n.size * itemLineH + d.size * detailLineH + 46f }
     height += 44f
     val totalsH = totalsRows.size * 50f + 26f + maxOf(96f, cfg.totalFont + 52f) +
-        (if (doc.paid != null) 54f else 0f) + 54f + (if (cfg.showPaidStamp) 76f else 24f)
+        (if (cfg.showPayments && doc.paid != null) 54f else 0f) +
+        (if (cfg.showBalance) 54f else 0f) +
+        (if (cfg.showPaidStamp) 76f else 24f)
     height += maxOf(totalsH, 250f)
     if (doc.validUntil != null) height += 52f
     height += 230f // footer
@@ -431,6 +501,14 @@ fun renderInvoiceBitmap(doc: InvoiceDoc, logo: Bitmap? = null): Bitmap {
     }
     }
 
+    if (headerText != null) {
+        canvas.drawText(
+            fit(headerText, paint(cfg.bodyFont.toFloat(), gold, bold = true),
+                width - margin - titleW - 24f - nameX),
+            nameX, headerBaseline,
+            paint(cfg.bodyFont.toFloat(), gold, bold = true)
+        )
+    }
     var y = nameFirstBaseline
     storeNameLines.forEach { line -> canvas.drawText(line, nameX, y, storeNamePaint); y += nameLineH }
     // Slogan smaller below the big store name; empty = single line, no gap.
@@ -448,25 +526,23 @@ fun renderInvoiceBitmap(doc: InvoiceDoc, logo: Bitmap? = null): Bitmap {
     })
     canvas.drawText(doc.title, pill.left + 32f, badgeTop + 42f, titlePaint)
 
-    // ---- meta cards ----
+    // ---- meta cards (dynamic, per Invoice Settings toggles) ----
     y = headerHeight + 8f + 48f
     val cardGap = 22f
     val cardW = (contentW - cardGap * 2) / 3f
-    val meta = listOf(
-        doc.docNoLabel.uppercase() to doc.docNo,
-        "DATE" to doc.dateText,
-        "CUSTOMER" to (doc.customerName?.takeIf { it.isNotBlank() } ?: "Walking Customer")
-    )
-    meta.forEachIndexed { i, (label, value) ->
-        val left = margin + i * (cardW + cardGap)
-        canvas.drawRoundRect(RectF(left, y, left + cardW, y + 118f), 18f, 18f, fill(lightBg))
-        canvas.drawText(label, left + 24f, y + 44f, paint(24f, grey, bold = true))
+    metaCards.forEachIndexed { i, (label, value) ->
+        val row = i / 3
+        val col = i % 3
+        val left = margin + col * (cardW + cardGap)
+        val top = y + row * (118f + 18f)
+        canvas.drawRoundRect(RectF(left, top, left + cardW, top + 118f), 18f, 18f, fill(lightBg))
+        canvas.drawText(label, left + 24f, top + 44f, paint(24f, grey, bold = true))
         var vp = metaValuePaint
         var vs = 30f
         while (vs > 21f && vp.measureText(value) > cardW - 44f) { vs -= 2f; vp = paint(vs, ink, bold = true) }
-        canvas.drawText(fit(value, vp, cardW - 44f), left + 24f, y + 90f, vp)
+        canvas.drawText(fit(value, vp, cardW - 44f), left + 24f, top + 90f, vp)
     }
-    y += 118f + 54f
+    y += metaRows * 118f + (metaRows - 1) * 18f + 54f
 
     // ---- items ----
     canvas.drawText(
@@ -477,7 +553,9 @@ fun renderInvoiceBitmap(doc: InvoiceDoc, logo: Bitmap? = null): Bitmap {
     canvas.drawRoundRect(RectF(margin, y, width - margin, y + 60f), 14f, 14f, fill(navy))
     val headPaint = paint(27f, white, bold = true)
     canvas.drawText("ITEM", margin + 24f, y + 40f, headPaint)
-    canvas.drawText("QTY", width - margin - 310f, y + 40f, headPaint)
+    if (cfg.showQty) {
+        canvas.drawText("QTY", width - margin - 310f, y + 40f, headPaint)
+    }
     val amtHead = "AMOUNT"
     canvas.drawText(amtHead, width - margin - 24f - headPaint.measureText(amtHead), y + 40f, headPaint)
     y += 64f
@@ -501,8 +579,16 @@ fun renderInvoiceBitmap(doc: InvoiceDoc, logo: Bitmap? = null): Bitmap {
         nameLines.forEach { text -> y += itemLineH; canvas.drawText(text, textX, y - 8f, namePaint) }
         detailLines.forEach { text -> y += detailLineH; canvas.drawText(text, textX, y - 6f, detailPaint) }
         y += 46f
-        canvas.drawText("${qty(line.qty)} x ${rs(line.unitPrice)}", textX, y - 10f, detailPaint)
-        canvas.drawText(qty(line.qty), width - margin - 310f, rowTop + 42f, qtyPaint)
+        val qtyRate = listOfNotNull(
+            if (cfg.showQty) qty(line.qty) else null,
+            if (cfg.showUnitPrice) rs(line.unitPrice) else null
+        ).joinToString(" x ")
+        if (qtyRate.isNotBlank()) {
+            canvas.drawText(qtyRate, textX, y - 10f, detailPaint)
+        }
+        if (cfg.showQty) {
+            canvas.drawText(qty(line.qty), width - margin - 310f, rowTop + 42f, qtyPaint)
+        }
         val amt = rs(line.total)
         canvas.drawText(amt, width - margin - 24f - amtPaint.measureText(amt), rowTop + 42f, amtPaint)
         canvas.drawLine(margin, y + 12f, width - margin, y + 12f, divider)
@@ -535,18 +621,20 @@ fun renderInvoiceBitmap(doc: InvoiceDoc, logo: Bitmap? = null): Bitmap {
     while (totalSize > 26f && totalPaint.measureText(totalText) > 300f) { totalSize -= 2f; totalPaint = paint(totalSize, white, bold = true) }
     canvas.drawText(totalText, width - margin - 28f - totalPaint.measureText(totalText), y + totalBandH / 2f + totalSize / 3f, totalPaint)
     y += totalBandH
-    if (doc.paid != null) {
+    if (cfg.showPayments && doc.paid != null) {
         y += 54f
         canvas.drawText("Paid Amount", labelX, y - 12f, labelPaint)
         val vp = paint(32f, green, bold = true)
         val v = rs(doc.paid)
         canvas.drawText(v, width - margin - vp.measureText(v), y - 12f, vp)
     }
-    y += 54f
-    canvas.drawText("Balance Due", labelX, y - 12f, labelPaint)
-    val duePaint = paint(32f, if (doc.due > 0) red else ink, bold = true)
-    val dueText = rs(doc.due)
-    canvas.drawText(dueText, width - margin - duePaint.measureText(dueText), y - 12f, duePaint)
+    if (cfg.showBalance) {
+        y += 54f
+        canvas.drawText("Balance Due", labelX, y - 12f, labelPaint)
+        val duePaint = paint(32f, if (doc.due > 0) red else ink, bold = true)
+        val dueText = rs(doc.due)
+        canvas.drawText(dueText, width - margin - duePaint.measureText(dueText), y - 12f, duePaint)
+    }
 
     // Stamp
     if (cfg.showPaidStamp) {
@@ -579,12 +667,19 @@ fun renderInvoiceBitmap(doc: InvoiceDoc, logo: Bitmap? = null): Bitmap {
     y += 64f
     canvas.drawLine(margin, y, width - margin, y, divider)
     y += 62f
-    val thanks = if (doc.title == "QUOTATION") {
-        "Thank you! Please let us know if you would like to proceed."
-    } else "Thank you for shopping with us!"
-    val thanksPaint = paint(36f, green, bold = true)
-    canvas.drawText(thanks, (width - thanksPaint.measureText(thanks)) / 2f, y, thanksPaint)
+    val thanks = when {
+        !cfg.showThankYou -> ""
+        doc.title == "QUOTATION" ->
+            "Thank you! Please let us know if you would like to proceed."
+        cfg.thankYouText.isNotBlank() -> cfg.thankYouText
+        else -> "Thank you for shopping with us!"
+    }
+    if (thanks.isNotBlank()) {
+        val thanksPaint = paint(36f, green, bold = true)
+        canvas.drawText(thanks, (width - thanksPaint.measureText(thanks)) / 2f, y, thanksPaint)
+    }
     val footerText = (doc.settings.footer.takeIf { it.isNotBlank() } ?: doc.footer?.takeIf { it.isNotBlank() })
+        ?.takeIf { cfg.showFooter }
         ?.takeIf { !it.trim().equals(thanks, ignoreCase = true) }
     if (footerText != null) {
         val fp = paint(28f, grey)
@@ -928,14 +1023,15 @@ fun invoiceDocFromReceipt(r: Receipt): InvoiceDoc = InvoiceDoc(
     storePhone = r.storePhone, storeEmail = r.storeEmail,
     footer = r.footerMsg, docNoLabel = "Invoice No", docNo = r.invoiceNo,
     dateText = r.dateText, customerName = r.customerName,
+    customerPhone = r.customerPhone, customerAddress = r.customerAddress,
+    customerEmail = r.customerEmail, salesman = r.salesman,
     lines = r.items.map { item ->
         InvoiceDocLine(
             name = item.displayName,
-            detail = listOfNotNull(
-                item.serial?.let { "S/N: $it" }, item.batchText,
-                item.warranty?.let { "Warranty: $it" }
-            ).joinToString("  •  ").ifBlank { null },
-            qty = item.qty, unitPrice = item.unitPrice, total = item.total
+            detail = item.detailLines.joinToString("  •  ").ifBlank { null },
+            qty = item.qty, unitPrice = item.unitPrice, total = item.total,
+            serial = item.serial, batch = item.batchText,
+            warranty = item.warranty, sku = item.sku
         )
     },
     subtotal = r.subtotal ?: 0.0, discount = r.discount, tax = r.tax,

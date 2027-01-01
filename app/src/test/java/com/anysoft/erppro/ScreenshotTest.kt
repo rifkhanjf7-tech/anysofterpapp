@@ -1528,6 +1528,31 @@ class ScreenshotTest {
         invoicePreviewShot("80mm", true, "78-invoice-preview-80mm-logo")
     }
 
+    @Test
+    fun invoicePreview58CustomOff() {
+        // v4.7: QR/stamp/serial/batch off + header/thank-you text.
+        val receipt = fakeReceipt().copy(
+            settings = InvoiceSettings(
+                paperSize = "58mm", showQr = false, showPaidStamp = false,
+                showSerial = false, showBatch = false,
+                headerText = "TAX INVOICE",
+                thankYouText = "Thank you! Visit again."
+            )
+        )
+        composeRule.setContent {
+            Shell("Invoice Preview", "sales", back = true) {
+                androidx.compose.foundation.layout.Column(
+                    Modifier.padding(16.dp)
+                ) {
+                    ReceiptPreviewCard(receipt, paperOverride = "58mm")
+                }
+            }
+        }
+        waitText("TAX INVOICE")
+        composeRule.waitForIdle()
+        capture("79-invoice-preview-58mm-custom")
+    }
+
     private fun fakeResponse(path: String, method: String = "GET"): Any? {
         val route = path.substringAfter("route=", path).substringBefore("&")
         return when {

@@ -501,132 +501,154 @@ object Printer {
         }
     }
 
+    /**
+     * v4.7 compact thermal layout (58mm=32 chars, 80mm=48): black & white
+     * like the web ERP invoice, paper-saving — no colour bands, no
+     * double-height store name/total, combined contact/meta/detail lines,
+     * small QR, no blank lines. The SAME lines drive print bytes and the
+     * on-screen preview, so preview = print. Every field honours the
+     * Invoice Settings toggles (v4.7 full customization).
+     */
     fun receiptLines(r: Receipt, widthOverride: Int? = null): List<ReceiptLine> {
         val cfg = r.settings
-        val width = widthOverride ?: cfg.thermalWidth // 58mm = 32, 80mm = 48, A4 preview = 64
-        val bigWidth = width / 2
+        val width = widthOverride ?: cfg.thermalWidth
         val lines = mutableListOf<ReceiptLine>()
-        fun add(text: String, bold: Boolean = false, big: Boolean = false, centered: Boolean = false) {
-            lines.add(ReceiptLine(text, bold, big, centered))
+        fun add(text: String, bold: Boolean = false, centered: Boolean = false) {
+            lines.add(ReceiptLine(text, bold, false, centered))
         }
         fun separator() = add("-".repeat(width))
         fun centeredWrapped(text: String?, bold: Boolean = false) {
             text?.takeIf { it.isNotBlank() }?.let { t ->
                 t.split("\n").forEach { part ->
-                    wrap(part, width).forEach { add(centerPad(it, width), bold = bold, centered = true) }
+                    wrap(part, width).forEach { add(centerPad(it, width), bold, true) }
                 }
             }
         }
         fun leftWrapped(text: String?, bold: Boolean = false) {
             text?.takeIf { it.isNotBlank() }?.let { t ->
-                wrap(t, width).forEach { add(it, bold = bold) }
+                wrap(t, width).forEach { add(it, bold) }
             }
         }
         fun amounts(label: String, amount: String, bold: Boolean = false) =
             amountLines(label, amount, bold, width)
 
-        if (cfg.showLogo) {
+        if (cfg.showLogo && !r.logoUrl.isNullOrBlank()) {
             lines.add(ReceiptLine("[ Store Logo ]", centered = true, isLogo = true))
         }
-        // Store name: uppercase, bold, centered, never split mid-word.
-        // Double-size when the name font setting is large; otherwise
-        // normal-size bold. Slogan smaller below; empty = single line.
-        val storeName = clean(r.storeName).uppercase(Locale.US)
-            .ifBlank { Receipt.DEFAULT_STORE_NAME.uppercase(Locale.US) }
-        val nameWords = storeName.split(" ").filter { it.isNotEmpty() }
-        val nameBig = cfg.storeNameFont >= 36
-        when {
-            !nameBig -> wrap(storeName, width).forEach {
-                add(centerPad(it, width), bold = true, centered = true)
-            }
-            storeName.length <= bigWidth ->
-                add(centerPad(storeName, bigWidth), bold = true, big = true, centered = true)
-            nameWords.all { it.length <= bigWidth } -> {
-                var current = ""
-                for (word in nameWords) {
-                    current = when {
-                        current.isEmpty() -> word
-                        current.length + 1 + word.length <= bigWidth -> "$current $word"
-                        else -> {
-                            add(centerPad(current, bigWidth), bold = true, big = true, centered = true)
-                            word
-                        }
-                    }
-                }
-                if (current.isNotEmpty()) {
-                    add(centerPad(current, bigWidth), bold = true, big = true, centered = true)
-                }
-            }
-            else -> wrap(storeName, width).forEach {
-                add(centerPad(it, width), bold = true, centered = true)
-            }
+        if (cfg.headerText.isNotBlank()) centeredWrapped(clean(cfg.headerText), bold = true)
+        if (cfg.showStoreName) {
+            val storeName = clean(r.storeName).uppercase(Locale.US)
+                .ifBlank { Receipt.DEFAULT_STORE_NAME.uppercase(Locale.US) }
+            wrap(storeName, width).forEach { add(centerPad(it, width), true, true) }
         }
-        r.storeTagline?.takeIf { it.isNotBlank() }?.let { centeredWrapped(clean(it), bold = cfg.sloganFont >= 34) }
+        if (cfg.showSlogan) {
+            r.storeTagline?.takeIf { it.isNotBlank() }?.let { centeredWrapped(clean(it)) }
+        }
         if (cfg.showAddress) centeredWrapped(r.storeAddress)
-        if (cfg.showPhone) {
-            r.storePhone?.takeIf { it.isNotBlank() }?.let { centeredWrapped("Tel: ${clean(it)}") }
-        }
-        if (cfg.showEmail) {
-            r.storeEmail?.takeIf { it.isNotBlank() }?.let { centeredWrapped(clean(it)) }
-        }
+        // Phone + email on ONE line when they fit (paper saving).
+        val contact = listOfNotNull(
+            r.storePhone?.takeIf { cfg.showPhone && it.isNotBlank() }?.let { "Tel: ${clean(it)}" },
+            r.storeEmail?.takeIf { cfg.showEmail && it.isNotBlank() }?.let { clean(it) }
+        ).joinToString(" | ")
+        if (contact.isNotBlank()) centeredWrapped(contact)
 
         separator()
-        wrap("INV: ${clean(r.invoiceNo)}", width).forEach {
-            add(centerPad(it, width), bold = true, centered = true)
+        // Invoice no + date on one line (left/right) when date is shown.
+        if (cfg.showDate) {
+            lines.addAll(amounts("INV: ${clean(r.invoiceNo)}", clean(r.dateText), bold = true))
+        } else {
+            wrap("INV: ${clean(r.invoiceNo)}", width).forEach {
+                add(centerPad(it, width), true, true)
+            }
         }
-        separator()
-        leftWrapped("Date: ${r.dateText}")
-        leftWrapped("Cust: ${r.customerName?.takeIf { it.isNotBlank() } ?: "Walk-in Customer"}")
-        r.customerPhone?.takeIf { it.isNotBlank() }?.let { leftWrapped("Phone: ${clean(it)}") }
-        r.salesman?.takeIf { it.isNotBlank() }?.let { leftWrapped("Salesman: ${clean(it)}") }
+        // Customer + phone combined; address/email/salesman only if shown.
+        val custParts = listOfNotNull(
+            if (cfg.showCustomer) {
+                "Cust: ${clean(r.customerName?.takeIf { it.isNotBlank() } ?: "Walk-in Customer")}"
+            } else null,
+            r.customerPhone?.takeIf { cfg.showCustomerPhone && it.isNotBlank() }
+                ?.let { "Phone: ${clean(it)}" }
+        )
+        if (custParts.isNotEmpty()) leftWrapped(custParts.joinToString(" | "))
+        if (cfg.showCustomerAddress) {
+            r.customerAddress?.takeIf { it.isNotBlank() }?.let { leftWrapped(clean(it)) }
+        }
+        if (cfg.showCustomerEmail) {
+            r.customerEmail?.takeIf { it.isNotBlank() }?.let { leftWrapped(clean(it)) }
+        }
+        if (cfg.showSalesman) {
+            r.salesman?.takeIf { it.isNotBlank() }?.let { leftWrapped("Salesman: ${clean(it)}") }
+        }
 
         separator()
         lines.addAll(amounts("Item", "Amt", bold = true))
         for (item in r.items) {
             leftWrapped(item.displayName, bold = true)
+            val qtyRate = listOfNotNull(
+                if (cfg.showQty) qty(item.qty) else null,
+                if (cfg.showUnitPrice) money(item.unitPrice) else null
+            ).joinToString(" x ")
             lines.addAll(
-                amounts(" ${qty(item.qty)} x ${money(item.unitPrice)}", money(item.total))
+                amounts(if (qtyRate.isBlank()) "" else " $qtyRate", money(item.total))
             )
-            item.serial?.takeIf { it.isNotBlank() }?.let { leftWrapped("S/N: ${clean(it)}") }
-            item.batchText?.takeIf { it.isNotBlank() }?.let { leftWrapped(clean(it)) }
+            // S/N + batch + warranty + SKU combined into one wrapped line.
+            val detail = listOfNotNull(
+                item.serial?.takeIf { cfg.showSerial && it.isNotBlank() }
+                    ?.let { "S/N: ${clean(it)}" },
+                item.batchText?.takeIf { cfg.showBatch && it.isNotBlank() }
+                    ?.let { clean(it) },
+                item.warranty?.takeIf { cfg.showWarranty && it.isNotBlank() }
+                    ?.let { "Warranty: ${clean(it)}" },
+                item.sku?.takeIf { cfg.showSku && it.isNotBlank() }
+                    ?.let { "SKU: ${clean(it)}" }
+            ).joinToString(" | ")
+            if (detail.isNotBlank()) leftWrapped(detail)
             item.detailLines.forEach { leftWrapped(clean(it)) }
-            item.warranty?.takeIf { it.isNotBlank() }?.let { leftWrapped("Warranty: ${clean(it)}") }
         }
 
         separator()
         val subtotal = r.subtotal
             ?: (r.total + r.discount - r.tax).coerceAtLeast(0.0)
-        lines.addAll(amounts("Subtotal", money(subtotal)))
-        if (r.discount > 0) lines.addAll(amounts("Discount", "-" + money(r.discount)))
-        if (r.tax > 0) lines.addAll(amounts("Tax", "+" + money(r.tax)))
-        r.extraCharges.forEach { charge ->
-            val sign = if (charge.amount >= 0) "+" else "-"
-            lines.addAll(
-                amounts(
-                    clean(charge.description).ifBlank { "Extra charge" },
-                    sign + money(kotlin.math.abs(charge.amount))
+        // Skip a subtotal that only repeats the total (paper saving).
+        val subtotalRepeatsTotal = kotlin.math.abs(subtotal - r.total) < 0.005 &&
+            r.discount <= 0 && r.tax <= 0 && r.extraCharges.isEmpty()
+        if (cfg.showSubtotal && !subtotalRepeatsTotal) {
+            lines.addAll(amounts("Subtotal", money(subtotal)))
+        }
+        if (cfg.showDiscount && r.discount > 0) {
+            lines.addAll(amounts("Discount", "-" + money(r.discount)))
+        }
+        if (cfg.showTax && r.tax > 0) {
+            lines.addAll(amounts("Tax", "+" + money(r.tax)))
+        }
+        if (cfg.showExtraCharges) {
+            r.extraCharges.forEach { charge ->
+                val sign = if (charge.amount >= 0) "+" else "-"
+                lines.addAll(
+                    amounts(
+                        clean(charge.description).ifBlank { "Extra charge" },
+                        sign + money(kotlin.math.abs(charge.amount))
+                    )
                 )
-            )
+            }
         }
         val currency = clean(r.currency).ifBlank { "Rs." }
-        if (cfg.totalFont >= 48) {
-            lines.addAll(amountLines("TOTAL", "$currency ${money(r.total)}", bold = true, width = bigWidth, big = true))
-        } else {
-            lines.addAll(amounts("TOTAL", "$currency ${money(r.total)}", bold = true))
-        }
+        lines.addAll(amounts("TOTAL", "$currency ${money(r.total)}", bold = true))
 
-        val paidRows = r.payments.filter { !it.isCredit && it.amount > 0 }
-        if (paidRows.isNotEmpty()) {
-            paidRows.forEach { lines.addAll(amounts(it.label, money(it.amount))) }
-        } else if (r.paid > 0) {
-            val method = (r.paymentMethodName?.takeIf { it.isNotBlank() } ?: "Cash")
-                .uppercase(Locale.US)
-            lines.addAll(amounts("Paid ($method):", money(r.paid)))
+        if (cfg.showPayments) {
+            val paidRows = r.payments.filter { !it.isCredit && it.amount > 0 }
+            if (paidRows.isNotEmpty()) {
+                paidRows.forEach { lines.addAll(amounts(it.label, money(it.amount))) }
+            } else if (r.paid > 0) {
+                val method = (r.paymentMethodName?.takeIf { it.isNotBlank() } ?: "Cash")
+                    .uppercase(Locale.US)
+                lines.addAll(amounts("Paid ($method):", money(r.paid)))
+            }
         }
-        if (r.due > 0.005) {
+        if (cfg.showBalance && r.due > 0.005) {
             lines.addAll(amounts("CREDIT DUE:", money(r.due), bold = true))
         }
-        if (r.change > 0.005) {
+        if (cfg.showBalance && r.change > 0.005) {
             lines.addAll(amounts("Change Return:", money(r.change)))
         }
 
@@ -637,18 +659,22 @@ object Printer {
                     qrText = "INVOICE ${r.invoiceNo} | ${r.storeName} | Total $currency ${money(r.total)}"
                 )
             )
-            centeredWrapped("Scan to verify")
         }
         if (cfg.showPaidStamp) {
             val stamp = if (r.due > 0.005) "BALANCE DUE" else "PAID IN FULL"
-            add(centerPad("[ $stamp ]", width), bold = true, centered = true)
+            add(centerPad("[ $stamp ]", width), true, true)
         }
 
-        separator()
-        centeredWrapped(
-            cfg.footer.takeIf { it.isNotBlank() }
-                ?: r.footerMsg.ifBlank { Receipt.DEFAULT_FOOTER_MSG }
-        )
+        val thankYou = cfg.thankYouText.takeIf { cfg.showThankYou && it.isNotBlank() }
+        val footer = (cfg.footer.takeIf { it.isNotBlank() }
+            ?: r.footerMsg.takeIf { it.isNotBlank() })
+            ?.takeIf { cfg.showFooter }
+            ?.takeIf { !it.trim().equals(thankYou?.trim(), ignoreCase = true) }
+        if (thankYou != null || footer != null) {
+            separator()
+            centeredWrapped(thankYou)
+            centeredWrapped(footer)
+        }
         return lines
     }
 
@@ -679,7 +705,12 @@ object Printer {
     /** ESC/POS raster bit image (GS v 0), centered, 1-bit threshold. */
     private fun logoRasterBytes(logo: Bitmap, settings: InvoiceSettings): ByteArray {
         val maxDots = if (settings.paperSize == "58mm") 384 else 576
-        val targetW = (settings.logoSize * maxDots / 200).coerceIn(96, maxDots)
+        var targetW = (settings.logoSize * maxDots / 200).coerceIn(96, maxDots)
+        // v4.7 paper saving: cap printed logo height.
+        val maxH = if (settings.paperSize == "58mm") 72 else 88
+        if (logo.height > 0 && logo.height * targetW / logo.width > maxH) {
+            targetW = (maxH * logo.width / logo.height).coerceAtLeast(48)
+        }
         val scale = targetW.toFloat() / logo.width
         val targetH = (logo.height * scale).toInt().coerceAtLeast(1)
         val scaled = Bitmap.createScaledBitmap(logo, targetW, targetH, true)
@@ -717,7 +748,7 @@ object Printer {
         fun cmd(vararg b: Int) = b.forEach { out.write(it) }
         cmd(0x1B, 'a'.code, 1)
         cmd(0x1D, '('.code, 'k'.code, 4, 0, 49, 65, 50, 0) // model 2
-        cmd(0x1D, '('.code, 'k'.code, 3, 0, 49, 67, 6) // module size
+        cmd(0x1D, '('.code, 'k'.code, 3, 0, 49, 67, 4) // module size (v4.7 compact, paper saving)
         cmd(0x1D, '('.code, 'k'.code, 3, 0, 49, 69, 49) // EC level M
         val len = data.size + 3
         cmd(0x1D, '('.code, 'k'.code, len and 0xFF, (len shr 8) and 0xFF, 49, 80, 48)
@@ -766,7 +797,7 @@ object Printer {
         }
         if (bold) text(esc + "E" + 0.toChar())
         if (big) text(gs + "!" + 0.toChar())
-        text("\n\n\n")
+        text("\n\n") // v4.7: minimal feed (paper saving)
         text(gs + "V" + 66.toChar() + 0.toChar()) // feed + partial cut
         return out.toByteArray()
     }
