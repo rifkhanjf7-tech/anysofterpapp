@@ -1349,6 +1349,7 @@ class ScreenshotTest {
 
     @Test
     fun smsReceiptButtonNotConfigured() {
+        composeRule.mainClock.autoAdvance = false
         composeRule.setContent {
             Shell("Sale Details", "sales", back = true) {
                 androidx.compose.foundation.layout.Column(
