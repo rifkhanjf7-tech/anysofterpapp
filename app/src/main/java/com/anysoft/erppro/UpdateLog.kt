@@ -28,6 +28,11 @@ val ERP_VERSION: String get() = BuildConfig.VERSION_NAME
 data class ChangelogEntry(val version: String, val date: String, val items: List<String>)
 
 val ERP_CHANGELOG = listOf(
+    ChangelogEntry("4.6", "2027-01-01", listOf(
+        "SMS receipt 2 methods: Phone SIM (app sends from your SIM) or Web SMS API (gateway in Web Store Settings)",
+        "58mm / 80mm invoice preview beautified; A4 invoice colourful like web",
+        "Export PDF button: save invoice PDF to phone (app + web)"
+    )),
     ChangelogEntry("4.5", "2027-01-01", listOf(
         "App version display fixed: More/Settings show actual installed version (was hardcoded 3.7)",
         "Change server removed from More and Settings"

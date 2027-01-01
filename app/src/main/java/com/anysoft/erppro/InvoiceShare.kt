@@ -902,24 +902,181 @@ fun WhatsAppInvoiceDialog(
     )
 }
 
+/** Plain-text receipt for SMS (SIM or web gateway — same wording). */
+fun smsReceiptText(doc: InvoiceDoc): String {
+    val lines = mutableListOf(doc.storeName, "Invoice: ${doc.docNo}",
+        "Total: ${rs(doc.total)}")
+    doc.paid?.let { lines.add("Paid: ${rs(it)}") }
+    if (doc.due > 0) lines.add("Balance: ${rs(doc.due)}")
+    lines.add("Thank you!")
+    return lines.joinToString("\n")
+}
+
+fun smsReceiptText(receipt: Receipt): String {
+    val lines = mutableListOf(receipt.storeName, "Invoice: ${receipt.invoiceNo}",
+        "Total: ${rs(receipt.total)}", "Paid: ${rs(receipt.paid)}")
+    if (receipt.due > 0) lines.add("Balance: ${rs(receipt.due)}")
+    lines.add("Thank you!")
+    return lines.joinToString("\n")
+}
+
+/** InvoiceDoc from a thermal Receipt (A4 colourful preview / PDF). */
+fun invoiceDocFromReceipt(r: Receipt): InvoiceDoc = InvoiceDoc(
+    title = "INVOICE",
+    storeName = r.storeName, storeAddress = r.storeAddress,
+    storePhone = r.storePhone, storeEmail = r.storeEmail,
+    footer = r.footerMsg, docNoLabel = "Invoice No", docNo = r.invoiceNo,
+    dateText = r.dateText, customerName = r.customerName,
+    lines = r.items.map { item ->
+        InvoiceDocLine(
+            name = item.displayName,
+            detail = listOfNotNull(
+                item.serial?.let { "S/N: $it" }, item.batchText,
+                item.warranty?.let { "Warranty: $it" }
+            ).joinToString("  •  ").ifBlank { null },
+            qty = item.qty, unitPrice = item.unitPrice, total = item.total
+        )
+    },
+    subtotal = r.subtotal ?: 0.0, discount = r.discount, tax = r.tax,
+    extraCharges = r.extraCharges.map { it.description to it.amount },
+    total = r.total, paid = r.paid.coerceAtMost(r.total), due = r.due,
+    logoUrl = r.logoUrl, storeTagline = r.storeTagline, settings = r.settings
+)
 
 /**
- * SMS receipt button next to WhatsApp. Server sends via SMS gateway
- * configured in Web Store Settings; until user gives API details the
- * button clearly says "SMS API not configured" and sends nothing.
+ * Export PDF button (v4.6): saves the colourful A4 invoice PDF to a
+ * place the user picks on the phone (Downloads / Drive / ...).
+ */
+@Composable
+fun PdfExportButton(
+    modifier: Modifier = Modifier,
+    doc: () -> InvoiceDoc
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var exporting by remember { mutableStateOf(false) }
+    var pendingDoc by remember { mutableStateOf<InvoiceDoc?>(null) }
+    val createDoc = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument(
+            "application/pdf"
+        )
+    ) { uri ->
+        val d = pendingDoc
+        pendingDoc = null
+        if (uri == null || d == null) return@rememberLauncherForActivityResult
+        exporting = true
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    val logo = if (d.settings.showLogo) loadInvoiceLogo(context, d) else null
+                    val tmp = File(context.cacheDir, "export-invoice.pdf")
+                    renderInvoicePdf(d, tmp, logo)
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        tmp.inputStream().use { it.copyTo(out) }
+                    } ?: throw IllegalStateException("Could not open the chosen file")
+                }
+                Toast.makeText(context, "Invoice PDF exported", Toast.LENGTH_LONG).show()
+            } catch (e: Exception) {
+                Toast.makeText(
+                    context, "PDF export failed. Please try again.", Toast.LENGTH_LONG
+                ).show()
+            } finally {
+                exporting = false
+            }
+        }
+    }
+    Button(
+        onClick = {
+            val d = doc()
+            pendingDoc = d
+            val safeNo = d.docNo.replace(Regex("[^A-Za-z0-9-]"), "_")
+            createDoc.launch("invoice-$safeNo.pdf")
+        },
+        enabled = !exporting,
+        modifier = modifier.fillMaxWidth().height(50.dp),
+        shape = RoundedCornerShape(14.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = Color(0xFFD93025), contentColor = Color.White
+        )
+    ) {
+        Icon(
+            androidx.compose.material.icons.Icons.Filled.PictureAsPdf,
+            contentDescription = null, modifier = Modifier.size(19.dp)
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            if (exporting) "Exporting PDF..." else "Export PDF",
+            fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 1, softWrap = false
+        )
+    }
+}
+
+/** Send an SMS from the phone SIM. Returns null on success, else error. */
+fun sendSmsFromSim(context: Context, phone: String, message: String): String? {
+    return try {
+        val smsManager = if (android.os.Build.VERSION.SDK_INT >= 31) {
+            context.getSystemService(android.telephony.SmsManager::class.java)
+        } else {
+            @Suppress("DEPRECATION") android.telephony.SmsManager.getDefault()
+        } ?: return "No SIM / SMS service on this phone"
+        val parts = smsManager.divideMessage(message)
+        smsManager.sendMultipartTextMessage(phone, null, parts, null, null)
+        null
+    } catch (e: SecurityException) {
+        "SMS permission denied — allow SMS permission and try again"
+    } catch (e: Exception) {
+        "Could not send SMS from SIM: ${e.message ?: "unknown error"}"
+    }
+}
+
+/**
+ * SMS receipt button (v4.6) — 2 methods, user picks in the dialog:
+ *  1. Phone SIM: app sends directly from the Android phone SIM
+ *     (SEND_SMS permission asked at send time; uses SIM balance).
+ *  2. Web SMS API: server sends via the gateway configured in Web
+ *     Store Settings; not configured -> clear message, nothing sent.
  */
 @Composable
 fun SmsReceiptButton(
     saleId: Int,
     phone: String?,
     smsEnabled: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    smsText: String? = null
 ) {
+    val context = LocalContext.current
     var showDialog by remember { mutableStateOf(false) }
     var sending by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<String?>(null) }
     var resultError by remember { mutableStateOf(false) }
+    var pendingSim by remember { mutableStateOf<Pair<String, String>?>(null) }
     val scope = rememberCoroutineScope()
+
+    fun doSendSim(number: String, text: String) {
+        val error = sendSmsFromSim(context, number, text)
+        if (error == null) {
+            result = "SMS sent from your phone SIM to $number"
+            resultError = false
+        } else {
+            result = error
+            resultError = true
+        }
+    }
+    val smsPermission = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val pending = pendingSim
+        pendingSim = null
+        if (pending != null) {
+            if (granted) doSendSim(pending.first, pending.second)
+            else {
+                result = "SMS permission denied — SIM SMS not sent. " +
+                    "Allow SMS permission, or use Web SMS API."
+                resultError = true
+            }
+        }
+    }
+
     Column(modifier) {
         Button(
             onClick = { showDialog = true },
@@ -937,13 +1094,12 @@ fun SmsReceiptButton(
                 fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 1, softWrap = false
             )
         }
-        if (!smsEnabled) {
-            Spacer(Modifier.height(4.dp))
-            Text(
-                "SMS API not configured — add SMS API details in Web Store Settings.",
-                color = Grey, fontSize = 12.sp
-            )
-        }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            if (smsEnabled) "Phone SIM or Web SMS API — choose when sending."
+            else "Phone SIM works now. Web SMS API not configured (Web Store Settings).",
+            color = Grey, fontSize = 12.sp
+        )
         if (result != null) {
             Spacer(Modifier.height(6.dp))
             Text(
@@ -957,19 +1113,52 @@ fun SmsReceiptButton(
         var phoneText by remember {
             mutableStateOf(normalizeWhatsAppPhone(phone)?.let { "+$it" } ?: (phone ?: ""))
         }
+        var method by remember { mutableStateOf("sim") } // sim | web
         AlertDialog(
             onDismissRequest = { showDialog = false },
             title = { Text("Send receipt by SMS") },
             text = {
                 Column {
-                    if (!smsEnabled) {
-                        Text(
-                            "SMS API not configured. SMS API details Web Store " +
-                                "Settings-la add panna piragu SMS send aagum.",
-                            color = Red, fontSize = 13.sp, fontWeight = FontWeight.SemiBold
+                    Text("Send method", fontWeight = FontWeight.SemiBold, color = Ink)
+                    Spacer(Modifier.height(8.dp))
+                    Row {
+                        FilterChip(
+                            selected = method == "sim",
+                            onClick = { method = "sim" },
+                            label = { Text("Phone SIM") },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = Color(0xFF7C3AED),
+                                selectedLabelColor = Color.White,
+                                containerColor = Color.White
+                            )
                         )
-                        Spacer(Modifier.height(10.dp))
+                        Spacer(Modifier.width(10.dp))
+                        FilterChip(
+                            selected = method == "web",
+                            onClick = { method = "web" },
+                            label = { Text("Web SMS API") },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = Color(0xFF7C3AED),
+                                selectedLabelColor = Color.White,
+                                containerColor = Color.White
+                            )
+                        )
                     }
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        if (method == "sim") {
+                            "Sends from this phone's SIM (uses SIM balance). " +
+                                "Android will ask SMS permission first time."
+                        } else if (smsEnabled) {
+                            "Sends via the SMS gateway configured in Web Store Settings."
+                        } else {
+                            "SMS API not configured. Add SMS API details in Web " +
+                                "Store Settings, or use Phone SIM."
+                        },
+                        color = if (method == "web" && !smsEnabled) Red else Grey,
+                        fontSize = 13.sp
+                    )
+                    Spacer(Modifier.height(12.dp))
                     OutlinedTextField(
                         value = phoneText,
                         onValueChange = { phoneText = it },
@@ -985,27 +1174,50 @@ fun SmsReceiptButton(
             confirmButton = {
                 Button(
                     onClick = {
-                        showDialog = false
-                        if (!smsEnabled) {
-                            result = "SMS API not configured — nothing sent."
+                        val number = phoneText.trim()
+                        if (number.filter { it.isDigit() }.length < 9) {
+                            result = "Enter a valid phone number for SMS"
                             resultError = true
+                            showDialog = false
                             return@Button
                         }
-                        sending = true; result = null
-                        scope.launch {
-                            try {
-                                val body = JSONObject()
-                                if (phoneText.isNotBlank()) body.put("phone", phoneText.trim())
-                                val resp = Api.postRoute(
-                                    "sales/$saleId/sms-receipt", body
-                                ) as JSONObject
-                                result = resp.s("message") ?: "SMS receipt sent"
-                                resultError = false
-                            } catch (e: Exception) {
-                                result = e.message ?: "SMS could not be sent"
+                        showDialog = false
+                        if (method == "sim") {
+                            val text = smsText?.takeIf { it.isNotBlank() }
+                                ?: "Thank you for shopping with us!"
+                            val granted = androidx.core.content.ContextCompat
+                                .checkSelfPermission(
+                                    context, android.Manifest.permission.SEND_SMS
+                                ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                            if (granted) {
+                                doSendSim(number, text)
+                            } else {
+                                pendingSim = number to text
+                                smsPermission.launch(android.Manifest.permission.SEND_SMS)
+                            }
+                        } else {
+                            if (!smsEnabled) {
+                                result = "SMS API not configured — nothing sent. " +
+                                    "Use Phone SIM, or add API details in Web Store Settings."
                                 resultError = true
-                            } finally {
-                                sending = false
+                                return@Button
+                            }
+                            sending = true; result = null
+                            scope.launch {
+                                try {
+                                    val body = JSONObject()
+                                    if (number.isNotBlank()) body.put("phone", number)
+                                    val resp = Api.postRoute(
+                                        "sales/$saleId/sms-receipt", body
+                                    ) as JSONObject
+                                    result = resp.s("message") ?: "SMS receipt sent"
+                                    resultError = false
+                                } catch (e: Exception) {
+                                    result = e.message ?: "SMS could not be sent"
+                                    resultError = true
+                                } finally {
+                                    sending = false
+                                }
                             }
                         }
                     },

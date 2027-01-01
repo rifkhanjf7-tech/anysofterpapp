@@ -2049,8 +2049,23 @@ fun PosScreen() {
                     customerPhone,
                     walkingPhone
                 ),
-                smsEnabled = success?.b("sms_enabled") ?: false
+                smsEnabled = success?.b("sms_enabled") ?: false,
+                smsText = success?.let { smsReceiptText(invoiceDocFromSale(it)) }
+                    ?: lastReceipt?.let { smsReceiptText(it) }
             )
+            Spacer(Modifier.height(10.dp))
+            PdfExportButton {
+                success?.let { invoiceDocFromSale(it) }
+                    ?: lastReceipt?.let { invoiceDocFromReceipt(it) }
+                    ?: InvoiceDoc(
+                        title = "INVOICE", storeName = "Anysoft ERP",
+                        storeAddress = null, storePhone = null, storeEmail = null,
+                        footer = null, docNoLabel = "Invoice No", docNo = "-",
+                        dateText = "", customerName = null, lines = emptyList(),
+                        subtotal = 0.0, discount = 0.0, tax = 0.0,
+                        extraCharges = emptyList(), total = 0.0
+                    )
+            }
             Spacer(Modifier.height(10.dp))
             OutlinedButton(
                 onClick = { showPreview = true },

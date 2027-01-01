@@ -363,9 +363,11 @@ fun OrderDetailScreen(isPurchase: Boolean, orderId: Int, onDeleted: () -> Unit =
                                     o.s("phone"),
                                     o.optJSONObject("customer")?.s("phone")
                                 ),
-                                smsEnabled = o.b("sms_enabled")
+                                smsEnabled = o.b("sms_enabled"),
+                                smsText = smsReceiptText(invoiceDocFromSale(o))
                             )
                         }
+                        item { PdfExportButton { invoiceDocFromSale(o) } }
                         item { SectionTitle("Invoice preview") }
                         item { ReceiptPreviewCard(receiptFromSale(o)) }
                     }

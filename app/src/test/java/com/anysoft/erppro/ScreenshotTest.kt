@@ -1361,8 +1361,11 @@ class ScreenshotTest {
             }
         }
         waitText("Send receipt by SMS")
-        waitText("SMS API not configured")
-        capture("67-sms-button")
+        waitText("Phone SIM works now. Web SMS API not configured (Web Store Settings).")
+        composeRule.onNodeWithText("Send receipt by SMS").performClick()
+        waitText("Phone SIM")
+        waitText("Web SMS API")
+        capture("67-sms-two-methods", dialog = true)
     }
 
     @Test
@@ -1503,7 +1506,8 @@ class ScreenshotTest {
             }
         }
         waitText("58mm")
-        waitText("PAID IN FULL")
+        if (paper != "A4") waitText("PAID IN FULL")
+        composeRule.waitForIdle()
         capture(name)
     }
 
