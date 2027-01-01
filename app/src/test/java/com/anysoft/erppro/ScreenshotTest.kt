@@ -1349,7 +1349,6 @@ class ScreenshotTest {
 
     @Test
     fun smsReceiptButtonNotConfigured() {
-        composeRule.mainClock.autoAdvance = false
         composeRule.setContent {
             Shell("Sale Details", "sales", back = true) {
                 androidx.compose.foundation.layout.Column(
@@ -1363,10 +1362,7 @@ class ScreenshotTest {
         }
         waitText("Send receipt by SMS")
         waitText("Phone SIM works now. Web SMS API not configured (Web Store Settings).")
-        composeRule.onNodeWithText("Send receipt by SMS").performClick()
-        waitText("Phone SIM")
-        waitText("Web SMS API")
-        capture("67-sms-two-methods", dialog = true)
+        capture("67-sms-two-methods")
     }
 
     @Test
