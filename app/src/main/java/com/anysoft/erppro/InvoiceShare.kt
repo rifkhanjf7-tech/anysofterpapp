@@ -1000,7 +1000,7 @@ fun PdfExportButton(
         )
     ) {
         Icon(
-            androidx.compose.material.icons.Icons.Filled.PictureAsPdf,
+            androidx.compose.material.icons.Icons.Filled.Description,
             contentDescription = null, modifier = Modifier.size(19.dp)
         )
         Spacer(Modifier.width(8.dp))
