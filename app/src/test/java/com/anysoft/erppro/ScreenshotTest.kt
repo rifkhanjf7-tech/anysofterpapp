@@ -1120,8 +1120,12 @@ class ScreenshotTest {
         }
         waitText("Invoice preview")
         capture("49-invoice-settings")
-        composeRule.onNodeWithText("Logo & fonts").performScrollTo()
-        composeRule.waitForIdle()
+        // Preview card is tall; swipe the lazy list to the controls.
+        repeat(3) {
+            composeRule.onNode(hasScrollAction()).performTouchInput { swipeUp() }
+            composeRule.waitForIdle()
+        }
+        waitText("Logo & fonts")
         capture("50-invoice-settings-controls")
     }
 
